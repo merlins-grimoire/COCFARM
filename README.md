@@ -235,8 +235,10 @@ profile does not change the battle army. Research finishes the highest-level own
 Builder troop rather than forcing Baby Dragons or Cannon Carts.
 
 Home gear-up component levels are promoted when Home upgrades and target restrictions
-permit them. Actual gear-up interaction and unclaimed B.O.B. Control tasks have no
-qualified handler yet: the profile reports that limitation and holds dependent work.
+permit them. The gear-up button and B.O.B. Control task/claim handlers are intentionally
+left unimplemented for now. Add them when an account reaches those steps, using verified
+current game panels or a reviewed current online implementation. Until then, the profile
+reports the steps as pending and holds dependent work; they are not counted as completed.
 It never guesses task credit, buys resources or uses magic items. A completed Control
 and placed Home hut are both required before counting the sixth builder. When
 complete, profile spending ends instead of reverting to ordinary upgrades.

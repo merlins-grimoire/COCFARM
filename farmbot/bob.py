@@ -15,6 +15,10 @@ DEFENSES = frozenset({1000041, 1000043, 1000044, 1000045, 1000048, 1000050, 1000
 ECONOMY = (1000042, 1000035, 1000037, 1000036, 1000038)
 NOTE = ("UNVERIFIED: unclaimed gear-up/task credit and Control claims have no qualified interaction yet; "
         "no ready credit or claim is assumed.")
+# TODO: Add the Home gear-up button handler when an account reaches that step.
+# TODO: Add the B.O.B. Control task/claim handler when an account reaches that step.
+# Both are intentionally unimplemented. Use verified current panels or a reviewed
+# current online implementation; pending steps must not be counted as completed.
 STALE, FUTURE = 86400, 300
 
 
