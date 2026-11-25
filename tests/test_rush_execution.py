@@ -8,6 +8,7 @@ import json
 import pytest
 from datetime import datetime
 from farmbot.bot import Bot
+from collections import Counter
 
 
 def test_unknown_village_holds_before_any_ui(monkeypatch):
@@ -192,3 +193,29 @@ def test_research_cannot_take_the_building_reserved_currency(profile_world, monk
     assert upgrade.upgrade(w.game, w.cfg, lambda *a: Loot(1000, 100, 0), {"gold", "elixir"}, total=2,
                            survey=w.survey, village=w.village, now=w.now, report=report) == 0
     assert report["reserve"] == {"elixir"}
+
+
+@pytest.mark.parametrize("strategy,bob_selected,expected_walls", [
+    ("existing", False, 1), ("strategic_rush", False, 0), ("existing", True, 0)])
+def test_profile_funding_prevents_walls_from_siphoning_resources(tmp_path, monkeypatch,
+                                                               strategy, bob_selected, expected_walls):
+    from farmbot.tasks import village as village_tasks
+    cfg = Config()
+    cfg.upgrade.enabled, cfg.upgrade.strategy = True, strategy
+    cfg.builder.upgrade_strategy = "bob" if bob_selected else "existing"
+    cfg.walls.enabled, cfg.walls.only_when_full = True, False
+    bot = Bot.__new__(Bot)
+    bot.config, bot._account = cfg, "ExampleFarm"
+    bot.village = townhall.Village(10, builder_hall=9, builder_levels={1000034:9,1000065:1},
+                                   building_levels={1000008:{5:1}})
+    bot._village_path = lambda account: tmp_path / "ExampleFarm.village.json"
+    bot._now = lambda:datetime(2026,11,24,12)
+    bot.status = lambda *a:None
+    bot.game = SimpleNamespace(ledger=SimpleNamespace(begin=lambda *a:None))
+    bot.full_storages, bot._upgrade_amounts_reached = lambda *a,**k:set(), lambda:set()
+    bot._why_no_upgrades, bot._not_yet = lambda:None, lambda *a:False
+    bot._walls_known, bot.session = None, Counter()
+    walls=[]
+    monkeypatch.setattr(village_tasks,"upgrade_walls",lambda *a,**k:walls.append(True) or 0)
+    bot._upgrades()
+    assert len(walls) == expected_walls

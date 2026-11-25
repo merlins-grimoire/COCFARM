@@ -1101,6 +1101,10 @@ class Bot:
             from farmbot.rush import home_block
             if home_block(self.village, now.timestamp()):
                 return True
+        if self.config.builder.upgrade_strategy == "bob":
+            from farmbot.bob import block
+            if block(self.village, now.timestamp()):
+                return True
         if not YOUNG_LOCKS & set(self.locked()):
             return False
         last = self._village_read_at.get(account)
@@ -1483,6 +1487,12 @@ class Bot:
         if cfg.upgrade.strategy == "strategic_rush":
             before, after = list(upgrade.home_kinds(cfg.upgrade)), []
         self._rush_reserved = set()
+        if cfg.upgrade.enabled and cfg.upgrade.strategy == "strategic_rush":
+            self._rush_reserved = {"gold", "elixir", "dark"}  # fund the profile before optional walls
+        if cfg.upgrade.enabled and cfg.builder.upgrade_strategy == "bob" and self.village is not None:
+            from farmbot.bob import home_priorities
+            if home_priorities(cfg, self.village):
+                self._rush_reserved = {"gold", "elixir", "dark"}
         full: set[str] = set()
         if cfg.upgrade.enabled:
             full = self.full_storages()
@@ -2032,6 +2042,18 @@ class Bot:
             self.game.refresh()
         if self.check_account():
             return self.cycle()
+        if self.config.builder.upgrade_strategy == "bob" and self.config.bot.read_village:
+            from farmbot import bob
+            if (self.village is None or not self.village.read_on or
+                    bob.block(self.village, self._now().timestamp())):
+                day, attempts = self._village_tries.get(self._account, ("", 0))
+                may_read = day != self._now().date().isoformat() or attempts < VILLAGE_TRIES
+                if may_read and builder.go_to_home_village(self.game):
+                    if self.village is not None:
+                        self.village.read_on = ""
+                    self.know_village()
+                    builder.go_to_builder_base(self.game)
+                    self.game.refresh()
         if self.village is None:
             self.know_village()  # also load the cached export when the game opened in Builder Base
         self.game.ledger.begin("builder", "village")
@@ -2074,6 +2096,14 @@ class Bot:
                 log.info("Builder collectors: next in %d min", -(-(bcfg.collect_minutes * 60 - waited) // 60))
         self.checkpoint()
         self.game.ledger.begin("builder", "upgrades")
+        survey = upgradable.Survey(upgradable.path_for(self._village_path(self._account)),
+                                    self.village, self._now().date().isoformat())
+        spending_blocked = survey.pending_action() is not None
+        if bcfg.upgrade_strategy == "bob" and self.village is not None:
+            from farmbot.bob import progress
+            spending_blocked |= bool(progress(self.village)["complete"])
+        if spending_blocked:
+            self.status("Builder spending held: unverified action or completed B.O.B. profile")
         # Upgrades last, just before the battle: they leave the camera zoomed
         # in on what they upgraded, and the battle zooms out by itself, so
         # it isn't put back. Unless mode "auto" may sail home first.
@@ -2083,8 +2113,12 @@ class Bot:
         # The upgrades before the walls' place in the order, and after it (none: walls last, as by default).
         before_walls, after_walls = (upgrade.around_walls(bcfg.upgrade_order, upgrade.builder_kinds(bcfg), bcfg.walls)
                                      if bcfg.upgrade else ([], []))
+        if bcfg.upgrade_strategy == "bob":
+            before_walls, after_walls = list(upgrade.builder_kinds(bcfg)), []
         bb_full: set[str] = set()
         round_report: dict = {}  # both runs' findings (around the walls), the later one's over the earlier's
+        if bcfg.upgrade and bcfg.upgrade_strategy == "bob":
+            round_report["reserve"] = {"gold", "elixir"}
         round_started = 0
 
         def bb_upgrades(kinds: list[str], walls_after: bool) -> None:
@@ -2094,7 +2128,15 @@ class Bot:
             report: dict = {}
             started = upgrade.upgrade_builder_base(self.game, bcfg, self.read_resources, bb_full, last=last,
                                                    total=self.village.builder_base_builders if self.village else 0,
-                                                   report=report, kinds=kinds, walls_after=walls_after)
+                                                   report=report, kinds=kinds, walls_after=walls_after,
+                                                   village=self.village if self.village and self.village.read_on else None,
+                                                   survey=survey, now=self._now().timestamp(), storage=self.config.storage)
+            if report.get("strategy_status"):
+                self.status(report["strategy_status"])
+            if report.get("refresh") and self.village is not None:
+                self.village.read_on = ""
+                if started:
+                    self._village_tries.pop(self._account, None)
             self.session["upgrades"] += started
             self._left_selected = last
             round_started += started
@@ -2112,7 +2154,7 @@ class Bot:
             if round_started:
                 self._bb_started, self._bb_sent_home = True, False
 
-        if bcfg.upgrade:
+        if bcfg.upgrade and not spending_blocked:
             # Before walls (one builder is kept for them), and before mode
             # "auto" moves on: spending a full storage keeps this village going.
             bb_full = self.full_storages("builder")
@@ -2129,7 +2171,7 @@ class Bot:
                 self._no_battle()
                 return False
         walls = 0
-        if bcfg.walls:
+        if bcfg.walls and not spending_blocked and not round_report.get("reserve"):
             # Before mode "auto" moves on, as the upgrades: walls spend a full
             # storage too (left full, this village would never be farmed).
             self.status("Upgrading builder base walls")

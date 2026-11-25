@@ -128,6 +128,7 @@ class Village:
     # troop and hero (buildings2, units2, heroes2) by id. Geared-up state is not read: unknown.
     builder_hall: int = 0
     builder_levels: dict[int, int] = field(default_factory=dict)
+    builder_upgrading: frozenset[int] = frozenset()
 
     @property
     def upgrading(self) -> frozenset[int]:
@@ -167,7 +168,6 @@ def parse(text: str | None) -> Village | None:
     stamp = data.get("timestamp")
     base2 = [b.get("data") for b in (data.get("buildings2") if isinstance(data.get("buildings2"), list) else [])
              if isinstance(b, dict)]
-    bob = BOB_CONTROL in base2
     huts = buildings.get(BUILDERS_HUT, (0, 0))[1]
     finishing: dict[int, tuple[int, ...]] = {}
     helping: dict[int, int] = {}
@@ -195,22 +195,27 @@ def parse(text: str | None) -> Village | None:
             if isinstance(item, dict) and isinstance(item.get("data"), int) and isinstance(item.get("lvl"), int):
                 levels[item["data"]] = max(item["lvl"], levels.get(item["data"], 0))
     builder_finishing: dict[str, tuple[int, ...]] = {}
+    builder_upgrading: set[int] = set()
     for key, slot in BUILDER_BASE_LISTS.items():
         for item in data.get(key) if isinstance(data.get(key), list) else ():
             if isinstance(item, dict) and isinstance(item.get("timer"), int) and item["timer"] > 0:
                 builder_finishing[slot] = (*builder_finishing.get(slot, ()), when + item["timer"])
+                if isinstance(item.get("data"), int):
+                    builder_upgrading.add(item["data"])
     builder_levels: dict[int, int] = {}
     for key in ("buildings2", "units2", "heroes2"):
         for item in data.get(key) if isinstance(data.get(key), list) else ():
             if isinstance(item, dict) and isinstance(item.get("data"), int) and isinstance(item.get("lvl"), int):
                 builder_levels[item["data"]] = max(item["lvl"], builder_levels.get(item["data"], 0))
     return Village(hall, buildings, building_levels=building_levels, builder_levels=builder_levels,
-                   builder_hall=builder_levels.get(1000034, 0), heroes=count("heroes"), pets=count("pets"),
+                   builder_hall=builder_levels.get(1000034, 0), builder_upgrading=frozenset(builder_upgrading),
+                   heroes=count("heroes"), pets=count("pets"),
                    finishing={k: tuple(sorted(v)) for k, v in finishing.items()}, counts=counts, levels=levels,
                    builder_finishing={k: tuple(sorted(v)) for k, v in builder_finishing.items()},
                    helpers={k: v for k, v in helpers.items() if v[0] > 0}, helping=helping,
                    builder_heroes=count("heroes2") if isinstance(data.get("heroes2"), list) else -1,
-                   builders=huts + bob if huts else 0,
+                   builders=huts + int(builder_levels.get(BOB_CONTROL, 0) >= 5 and buildings.get(1000064, (0, 0))[0] >= 1 and buildings.get(1000064, (0, 0))[1] > 0
+                                       and 1000064 not in finishing) if huts else 0,
                    builder_base_builders=(1 + (OTTO_OUTPOST in base2)) if base2 else 0,
                    timestamp=stamp if isinstance(stamp, int) else 0,
                    town_hall_until=stamp + left if isinstance(stamp, int) and left > 0 else 0,

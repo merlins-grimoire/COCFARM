@@ -769,6 +769,7 @@ class BuilderConfig:
     # Upgrade buildings, heroes and research once a builder storage is full
     # (as the home village's upgrade.*; one builder stays for the walls).
     upgrade: bool = False
+    upgrade_strategy: str = "existing"
     # What gets upgraded, in this order (see UpgradeConfig.order); each can
     # be turned off. Heroes: builder elixir; research: elixir; buildings: both.
     upgrade_order: list[str] = field(default_factory=lambda: list(BUILDER_UPGRADE_ORDER))
@@ -936,6 +937,8 @@ class Config:
             raise ValueError(f"upgrade.strategy must be one of {UPGRADE_STRATEGIES}")
         if self.upgrade.first not in UPGRADE_FIRST:
             raise ValueError(f"upgrade.first must be one of {UPGRADE_FIRST}")
+        if self.builder.upgrade_strategy not in ("existing", "bob"):
+            raise ValueError('builder.upgrade_strategy must be "existing" or "bob"')
         if self.builder.upgrade_first not in UPGRADE_FIRST:
             raise ValueError(f"builder.upgrade_first must be one of {UPGRADE_FIRST}")
         for name, order, kinds in (("upgrade.order", self.upgrade.order, UPGRADE_ORDER),

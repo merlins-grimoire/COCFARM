@@ -224,3 +224,19 @@ are explicit support gaps; they do not fall back to unrestricted spending. Nativ
 qualification across every Town Hall has not been established. A pending financial
 action with an unreadable result remains held in the existing account survey cache
 until reconciled; changing strategy does not replay it.
+
+### Unlock B.O.B. (opt in)
+
+Builder Base → Upgrades → Upgrade strategy offers Existing or Unlock B.O.B.,
+based on the Clash Ninja sixth-builder guide. It works from exported progress
+toward BH9, three gear-ups, any troop at 18, any defense at 9 and combined
+Machine/Copter levels of 45. Existing qualifying upgrades count; selecting this
+profile does not change the battle army. Research finishes the highest-level owned
+Builder troop rather than forcing Baby Dragons or Cannon Carts.
+
+Home gear-up component levels are promoted when Home upgrades and target restrictions
+permit them. Actual gear-up interaction and unclaimed B.O.B. Control tasks have no
+qualified handler yet: the profile reports that limitation and holds dependent work.
+It never guesses task credit, buys resources or uses magic items. A completed Control
+and placed Home hut are both required before counting the sixth builder. When
+complete, profile spending ends instead of reverting to ordinary upgrades.

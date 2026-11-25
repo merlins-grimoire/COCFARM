@@ -164,10 +164,17 @@ def test_existing_parse_preserved_and_new_fields(tmp_path):
     assert v.building_levels[CANNON] == {5: 2, 6: 1}
     assert v.builder_hall == 4
     assert v.builder_levels == {1000065: 1, 1000034: 4, 4000000: 3, 28000003: 5}
-    assert v.builders == 3 and v.builder_base_builders == 1  # unchanged existing behavior
+    assert v.builders == 2 and v.builder_base_builders == 1  # incomplete B.O.B Control is not a Home builder
     path = tmp_path / 'village.json'
     t.save(path, json.dumps(data), '2026-11-24')
     assert t.load_export(path) == (data, '2026-11-24')
     assert t.load(path).building_levels == v.building_levels
     d = t.Village(5)
     assert d.building_levels == {} and d.builder_hall == 0 and d.builder_levels == {}
+
+
+def test_busy_camps_are_not_reselected_or_mistaken_for_completed():
+    v = export(10,[(rush.CAMP,6,1,3600+i) for i in range(4)])
+    assert 'Army Camp' not in names(v)
+    assert 'Clan Castle' in names(v)
+    assert rush.CAMP in v.upgrading

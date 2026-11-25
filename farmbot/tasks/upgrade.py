@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import logging
 import time
+from types import SimpleNamespace
 from dataclasses import replace
 from typing import Callable
 
@@ -165,6 +166,12 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
         return _rush_upgrade(game, cfg, read_resources, full, total, report, survey,
                              village,
                              time.time() if now is None else now, last, walls_after)
+    if cfg.builder.upgrade_strategy == "bob" and village is not None:
+        from farmbot import bob
+        if bob.home_priorities(cfg, village):
+            return _rush_upgrade(game, cfg, read_resources, full, total, report, survey,
+                                 village, time.time() if now is None else now, last, walls_after,
+                                 bob_home=True)
     full = {k for k in full if k in HOME.resources}
     only_kinds = kinds
     kinds = [k for k in plan(ucfg.order, home_kinds(ucfg)) if only_kinds is None or k in only_kinds]
@@ -246,7 +253,7 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
 
 
 def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, village, now,
-                  last, walls_after) -> int:
+                  last, walls_after, bob_home=False) -> int:
     """One verified guide target per round, using the ordinary list/payment path."""
     from farmbot import rush
 
@@ -293,8 +300,12 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             return 0
         survey.record("buildings", names)
         targets = list(rush.home_priorities(cfg, village, names))
+        if cfg.builder.upgrade_strategy == "bob":
+            from farmbot import bob
+            home_targets = bob.home_priorities(cfg, village, names)
+            targets = list(home_targets) if bob_home else list(dict.fromkeys((*targets[:2], *home_targets, *targets[2:])))
         new_priced, new_names = {}, set()
-        if cfg.upgrade.new_buildings and cfg.upgrade.buildings and builders:
+        if not bob_home and cfg.upgrade.new_buildings and cfg.upgrade.buildings and builders:
             # The generic free placer cannot identify allowed names. Do not bypass a restriction.
             built = 0 if cfg.upgrade.only else _free_buildings(game, HOME)
             if built:
@@ -334,7 +345,7 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
                 return made
         building_reserve = set(report.get("reserve", ()))
         building_status = report.get("strategy_status", "")
-        if cfg.upgrade.lab and free_lab(game) == 1:
+        if not bob_home and cfg.upgrade.lab and free_lab(game) == 1:
             picks = rush.research_priorities(cfg, village.town_hall)
             if picks:
                 open_tab(game, "army", HOME)
@@ -427,7 +438,9 @@ def _put_helpers_to_work(game: Game, ucfg, lst: BuildList, buildings: bool, rese
 
 def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader, full: set[str],
                          last: bool = False, total: int = 0, report: dict | None = None,
-                         kinds: list[str] | None = None, walls_after: bool | None = None) -> int:
+                         kinds: list[str] | None = None, walls_after: bool | None = None,
+                         village=None, survey: Survey | None = None, now: float | None = None,
+                         storage=None) -> int:
     """The same in the builder base, for its ``full`` gold or elixir
     storages. Unless ``last`` (a battle comes next, which zooms out by
     itself), what was upgraded is dropped and the view zoomed out. Returns
@@ -438,6 +451,14 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
     still have used; None: not read, or no buildings or heroes), and
     "lab_free" (0: the Star Laboratory is busy; None: not read). ``kinds``
     and ``walls_after``: as for the home village's (:func:`upgrade`)."""
+    if survey is not None and survey.pending_action() is not None:
+        if report is not None:
+            report.update(strategy_status="Unverified upgrade: reconcile the pending action before spending",
+                          reserve=set(BUILDER.resources), idle=False)
+        return 0
+    if bcfg.upgrade_strategy == "bob":
+        return _bob_upgrade(game, bcfg, read_resources, full, last, total, report, village,
+                            survey, time.time() if now is None else now, storage)
     full = {k for k in full if k in BUILDER.resources}
     if not bcfg.upgrade or not full or not all(game.has(n) for n in BUILDER_NEEDED):
         return 0
@@ -502,6 +523,125 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
             if not last and not (walls_after if walls_after is not None else bcfg.walls):
                 _leave(game)
     return done
+
+
+def _bob_upgrade(game, bcfg, read_resources, full, last, total, report, village, survey, now,
+                 storage) -> int:
+    from farmbot import bob
+
+    report = report if report is not None else {}
+    report.update(idle=False, reserve=set())
+
+    def status(message, held=BUILDER.resources):
+        report.update(strategy_status=message, reserve=set(held))
+        log.info("Unlock B.O.B.: %s", message)
+
+    reason = bob.block(village, now)
+    if reason:
+        status(reason)
+        report["refresh"] = True
+        return 0
+    progress = bob.progress(village)
+    if progress["complete"]:
+        status("B.O.B. complete: sixth builder and Home hut verified; profile spending finished")
+        report["strategy_complete"] = True
+        return 0
+    if not bcfg.upgrade:
+        status("Automatic Builder upgrades are disabled")
+        return 0
+    if survey is None or survey.path is None:
+        status("A per-account village/survey file is required")
+        return 0
+    full = set(full) & set(BUILDER.resources)
+    if not full or not all(game.has(n) for n in BUILDER_NEEDED):
+        status("Waiting for permitted resources or Builder upgrade controls")
+        return 0
+    loot = read_resources()
+    if loot is None:
+        status("Builder resources unreadable")
+        return 0
+    budget = {r: getattr(loot, r) for r in BUILDER.resources}
+    cfg = SimpleNamespace(builder=bcfg)
+    free = free_builders(game)
+    builders = _within(free, total, bcfg.upgrade_builders) if total and free is not None else 0
+    try:
+        forget_filters(game)
+        if not _open_list(game):
+            status("Builder upgrade list unreadable")
+            return 0
+        open_tab(game, "buildings", BUILDER)
+        priced = {}
+        names = upgradable_names(game, BUILDER, priced=priced)
+        if names is None:
+            status("Builder survey incomplete; no task completion inferred")
+            return 0
+        targets = list(bob.building_priorities(cfg, village, names))
+        if builders and bcfg.upgrade_buildings and village.builder_hall <= 9:
+            built = _free_buildings(game, BUILDER)
+            if built:
+                report["refresh"] = True
+                status("Placed free Builder structures; refresh required")
+                return built
+            new_rows = {}
+            new_names = upgradable_names(game, BUILDER, priced=new_rows, kind_filter=T.FILTER_NEW)
+            if new_names is None:
+                status("New Builder structures are unverified")
+                return 0
+            for name in sorted(new_names):
+                if name in {"Battle Machine", "Battle Copter"} and not bcfg.upgrade_heroes:
+                    continue
+                if (village.builder_hall < 9 and name in new_rows and name != "B.O.B Control"
+                        and name not in targets):
+                    targets.insert(0, name)
+            priced.update(new_rows)
+        if builders and targets:
+            name = targets[0]
+            if not priced.get(name):
+                status(f"{name}: price/state unreadable")
+                return 0
+            row = min(priced[name], key=lambda r: r.price)
+            if storage is not None and row.price > storage.of("builder").get(row.kind, row.price):
+                required = "Gold Storage" if row.kind == "gold" else "Elixir Storage"
+                if (storage.builder_read_on != time.strftime("%Y-%m-%d", time.localtime(now)) or
+                        not priced.get(required) or not bcfg.upgrade_buildings):
+                    status(f"{name}: required {required}/capacity unverified")
+                    return 0
+                name, row = required, min(priced[required], key=lambda r: r.price)
+            made = _profile_payment(game, read_resources, full, budget, survey, report,
+                                    name, row, BUILDER, "buildings")
+            if made or survey.pending_action() is not None:
+                return made
+        held = set(report.get("reserve", ()))
+        previous = report.get("strategy_status", "")
+        if bcfg.upgrade_lab and free_lab(game) == 1:
+            open_tab(game, "army", BUILDER)
+            research_rows = {}
+            available = upgradable_names(game, BUILDER, "research", research_rows)
+            if available is None:
+                status("Builder research survey incomplete")
+                return 0
+            picks = bob.research_priorities(cfg, village, available)
+            if picks:
+                name = picks[0]
+                if not research_rows.get(name):
+                    status(f"{name}: research price unreadable")
+                    return 0
+                row = min(research_rows[name], key=lambda r: r.price)
+                if row.kind in held:
+                    return 0
+                made = _profile_payment(game, read_resources, full, budget, survey, report,
+                                        name, row, BUILDER, "research")
+                report["reserve"] |= held
+                if previous:
+                    report["strategy_status"] = previous + "; " + report["strategy_status"]
+                return made
+        if not previous:
+            status("B.O.B. milestones pending: gear-up/task credit and Control claims require verified interaction")
+        return 0
+    finally:
+        close_all_windows(game)
+        if not last:
+            _leave(game)
 
 
 def _in_order(game: Game, kinds: list[str], spend: dict[str, tuple[str, ...]], first: str, heroes: bool,

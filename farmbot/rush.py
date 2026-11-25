@@ -180,6 +180,8 @@ def home_priorities(cfg, village, available: set[str]) -> tuple[str, ...]:
     names: list[str] = []
     for i in ids:
         n = _name(i)
+        if village.finishing.get(i) and len(village.finishing[i]) >= sum(village.building_levels.get(i, {}).values()):
+            continue  # under way, not completed; another independent target can proceed
         if n in available and n not in names:
             names.append(n)
     up = getattr(cfg, 'upgrade', None)

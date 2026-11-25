@@ -5565,6 +5565,11 @@ class FarmbotWindow(FluentWindow):
         ups = page.add(SettingCardGroup("Upgrades"))
         self.switch(ups, "builder.upgrade", FIF.UP, "Upgrade when storage is full",
                     UPGRADE_HELP)
+        self.segments(ups, "builder.upgrade_strategy", FIF.PIN, "Upgrade strategy",
+                      "Unlock B.O.B. follows current progress toward Builder Hall 9 and four milestones. "
+                      "Feature switches and builder limits apply; unknown gear-up or task credit is held. "
+                      "After completion, ordinary upgrades do not start automatically.",
+                      {"existing": "Existing", "bob": "Unlock B.O.B."}, width=120)
         self.priority(ups, "builder.upgrade_order", "What to upgrade first",
                       ORDER_HELP,
                       {"research": ("builder.upgrade_lab", FIF.EDUCATION, "Research", ("elixir",)),
@@ -5579,8 +5584,10 @@ class FarmbotWindow(FluentWindow):
             ups, "builder.upgrade_builders", "How many of the builder base's builders (the Master Builder, and "
             "O.T.T.O once you have him) upgrades may keep busy; the rest stay free for walls or for you. "
             "Default: all but one. From your village data.")
-        self.depends("builder.upgrade", "builder.upgrade_order", "builder.upgrade_heroes", "builder.upgrade_lab",
-                     "builder.upgrade_buildings", "builder.upgrade_first", "builder.upgrade_builders")
+        self.depends("builder.upgrade", "builder.upgrade_strategy", "builder.upgrade_order",
+                     "builder.upgrade_heroes", "builder.upgrade_lab", "builder.upgrade_buildings",
+                     "builder.upgrade_first", "builder.upgrade_builders")
+        self.depends("builder.upgrade_strategy", "builder.upgrade_order", "builder.upgrade_first", when="existing")
 
     def _builder_walls_tab(self, page: Page) -> None:
         walls = page.add(SettingCardGroup("Walls"))

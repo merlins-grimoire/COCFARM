@@ -113,6 +113,7 @@ FIELDS = [
     Field("builder.walls_keep_gold", "percent", 0, 100),
     Field("builder.walls_keep_elixir", "percent", 0, 100),
     Field("builder.upgrade", "bool"),
+    Field("builder.upgrade_strategy", "text"),
     Field("builder.upgrade_order", "order"),
     Field("builder.upgrade_heroes", "bool"),
     Field("builder.upgrade_lab", "bool"),
