@@ -295,7 +295,8 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
         targets = list(rush.home_priorities(cfg, village, names))
         new_priced, new_names = {}, set()
         if cfg.upgrade.new_buildings and cfg.upgrade.buildings and builders:
-            built = _free_buildings(game, HOME)
+            # The generic free placer cannot identify allowed names. Do not bypass a restriction.
+            built = 0 if cfg.upgrade.only else _free_buildings(game, HOME)
             if built:
                 status("Placed free new buildings; refreshing progress")
                 report["refresh"] = True
@@ -327,8 +328,12 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
                     return 0
                 name, row = storage, min(priced[storage], key=lambda r: r.price)
                 money = row.kind
-            return _profile_payment(game, read_resources, full, budget, survey, report,
+            made = _profile_payment(game, read_resources, full, budget, survey, report,
                                     name, row, HOME, "buildings", name in new_names)
+            if made or survey.pending_action() is not None:
+                return made
+        building_reserve = set(report.get("reserve", ()))
+        building_status = report.get("strategy_status", "")
         if cfg.upgrade.lab and free_lab(game) == 1:
             picks = rush.research_priorities(cfg, village.town_hall)
             if picks:
@@ -345,8 +350,16 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
                             status(f"{name}: research price unreadable", HOME.resources)
                             return 0
                         row = min(research_rows[name], key=lambda r: r.price)
-                        return _profile_payment(game, read_resources, full, budget, survey, report,
+                        if row.kind in building_reserve:
+                            return 0
+                        made = _profile_payment(game, read_resources, full, budget, survey, report,
                                                 name, row, HOME, "research")
+                        report["reserve"] |= building_reserve
+                        if building_status:
+                            report["strategy_status"] = building_status + "; " + report["strategy_status"]
+                        return made
+        if building_status:
+            return 0
         reason = rush.town_hall_block(village)
         status(reason or "No permitted building target; hero duration/pet selection require verification")
         return 0

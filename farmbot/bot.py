@@ -1463,6 +1463,13 @@ class Bot:
 
     def _upgrades(self) -> None:
         cfg = self.config
+        survey = upgradable.Survey(upgradable.path_for(self._village_path(self._account)),
+                                    self.village, self._now().date().isoformat())
+        if survey.pending_action() is not None:
+            self._rush_reserved = {"gold", "elixir", "dark"}
+            self._upgrade_idle = False
+            self.status("Unverified upgrade: reconcile the pending action before any spending, including walls")
+            return
         self.game.ledger.begin("home", "upgrades")
         # Upgrades last, just before the battle: they leave the camera zoomed
         # in on what they upgraded, and a battle zooms out and centres its

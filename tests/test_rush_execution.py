@@ -6,6 +6,8 @@ from farmbot.tasks import upgrade, build_list
 from farmbot.tasks.search import Loot
 import json
 import pytest
+from datetime import datetime
+from farmbot.bot import Bot
 
 
 def test_unknown_village_holds_before_any_ui(monkeypatch):
@@ -115,3 +117,78 @@ def test_unverified_payment_is_not_replayed_even_after_switching_profile(profile
     assert upgrade.upgrade(w.game, w.cfg, lambda *a: None, {"elixir"}, total=2,
                            survey=w.survey, report={}) == 0
     assert sent == [True]
+
+
+@pytest.mark.parametrize("enabled,strategy,has_village", [
+    (True, "strategic_rush", True), (True, "existing", False), (False, "existing", True)])
+def test_bot_pending_intent_blocks_walls_without_full_storage(tmp_path, monkeypatch,
+                                                            enabled, strategy, has_village):
+    from farmbot.tasks import village as village_tasks
+    cfg = Config()
+    cfg.upgrade.enabled, cfg.upgrade.strategy = enabled, strategy
+    cfg.walls.enabled, cfg.walls.only_when_full = True, False
+    data = townhall.Village(10)
+    path = tmp_path / "ExampleFarm.village.json"
+    survey = upgradable.Survey(upgradable.path_for(path), data, "2026-11-24")
+    assert survey.start_action("Army Camp", "elixir", 100)
+    bot = Bot.__new__(Bot)
+    bot.config, bot.village = cfg, data if has_village else None
+    bot._account, bot._village_path = "ExampleFarm", lambda account: path
+    bot._now = lambda: datetime(2026, 11, 24, 12)
+    messages = []
+    bot.status = messages.append
+    bot.game = SimpleNamespace(ledger=SimpleNamespace(begin=lambda *a: None))
+    bot.full_storages = lambda *a, **k: set()
+    bot._upgrade_amounts_reached = lambda: set()
+    bot._why_no_upgrades = lambda: None
+    bot._walls_known = None
+    bot._not_yet = lambda *a: False
+    def no_wall_payment(*args, **kwargs):
+        raise AssertionError("pending intent bypassed at the Bot wall-spending entry")
+    monkeypatch.setattr(village_tasks, "upgrade_walls", no_wall_payment)
+    bot._upgrades()
+    assert messages and "unverified" in messages[-1].lower()
+    assert survey.pending_action()["name"] == "Army Camp"
+
+
+def test_restrictive_targets_never_call_unfiltered_free_placement(profile_world, monkeypatch):
+    w = profile_world
+    w.cfg.upgrade.new_buildings = True
+    def excluded_free(*args):
+        raise AssertionError("unfiltered free placement bypasses allowed buildings")
+    monkeypatch.setattr(upgrade, "_free_buildings", excluded_free)
+    report = {}
+    assert upgrade.upgrade(w.game, w.cfg, lambda *a: Loot(100, 100, 0), {"elixir"}, total=2,
+                           survey=w.survey, village=w.village, now=w.now, report=report) == 0
+
+
+def test_gold_funding_allows_independent_elixir_research(profile_world, monkeypatch):
+    w = profile_world
+    w.cfg.upgrade.lab = True
+    w.cfg.upgrade.research_only = ["Barbarian"]
+    w.rows.clear()
+    w.rows.update({"Clan Castle": [build_list.Row("gold", 200, 0, 100, 10)],
+                   "Barbarian": [build_list.Row("elixir", 50, 0, 200, 10)]})
+    monkeypatch.setattr(upgrade, "free_lab", lambda *a: 1)
+    sent = []
+    monkeypatch.setattr(upgrade, "upgrade_row", lambda game, row, lst: sent.append(row.kind) or build_list.UPGRADED)
+    readings = iter([Loot(100, 100, 0), Loot(100, 50, 0)])
+    report = {}
+    assert upgrade.upgrade(w.game, w.cfg, lambda *a: next(readings), {"gold", "elixir"}, total=2,
+                           survey=w.survey, village=w.village, now=w.now, report=report) == 1
+    assert sent == ["elixir"] and "gold" in report["reserve"]
+
+
+def test_research_cannot_take_the_building_reserved_currency(profile_world, monkeypatch):
+    w = profile_world
+    w.cfg.upgrade.lab = True
+    w.cfg.upgrade.research_only = ["Barbarian"]
+    w.rows["Barbarian"] = [build_list.Row("elixir", 50, 0, 300, 10)]
+    monkeypatch.setattr(upgrade, "free_lab", lambda *a: 1)
+    def no_payment(*args):
+        raise AssertionError("research spent the Army Camp's reserved elixir")
+    monkeypatch.setattr(upgrade, "upgrade_row", no_payment)
+    report = {}
+    assert upgrade.upgrade(w.game, w.cfg, lambda *a: Loot(1000, 100, 0), {"gold", "elixir"}, total=2,
+                           survey=w.survey, village=w.village, now=w.now, report=report) == 0
+    assert report["reserve"] == {"elixir"}
