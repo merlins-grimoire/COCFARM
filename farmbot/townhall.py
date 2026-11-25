@@ -122,6 +122,12 @@ class Village:
     counts: dict[int, int] = field(default_factory=dict)
     # The home village's troops, siege machines, spells, heroes and hero equipment: the game's id -> level.
     levels: dict[int, int] = field(default_factory=dict)
+    # Each home building's individual levels: id -> {level: how many at that level}.
+    building_levels: dict[int, dict[int, int]] = field(default_factory=dict)
+    # The Builder Hall's level (0: not in the export), and the level of every builder base building,
+    # troop and hero (buildings2, units2, heroes2) by id. Geared-up state is not read: unknown.
+    builder_hall: int = 0
+    builder_levels: dict[int, int] = field(default_factory=dict)
 
     @property
     def upgrading(self) -> frozenset[int]:
@@ -142,12 +148,15 @@ def parse(text: str | None) -> Village | None:
     if not isinstance(data, dict) or not isinstance(data.get("buildings"), list):
         return None
     buildings: dict[int, tuple[int, int]] = {}
+    building_levels: dict[int, dict[int, int]] = {}
     for b in data["buildings"]:
         if not isinstance(b, dict) or not isinstance(b.get("data"), int):
             continue
         level, count = int(b.get("lvl", 0) or 0), int(b.get("cnt", 1) or 1)
         old_level, old_count = buildings.get(b["data"], (0, 0))
         buildings[b["data"]] = (max(level, old_level), old_count + count)
+        per_level = building_levels.setdefault(b["data"], {})
+        per_level[level] = per_level.get(level, 0) + count
     hall = buildings.get(TOWN_HALL, (0, 0))[0]
     if hall < 1:
         return None
@@ -190,7 +199,13 @@ def parse(text: str | None) -> Village | None:
         for item in data.get(key) if isinstance(data.get(key), list) else ():
             if isinstance(item, dict) and isinstance(item.get("timer"), int) and item["timer"] > 0:
                 builder_finishing[slot] = (*builder_finishing.get(slot, ()), when + item["timer"])
-    return Village(hall, buildings, heroes=count("heroes"), pets=count("pets"),
+    builder_levels: dict[int, int] = {}
+    for key in ("buildings2", "units2", "heroes2"):
+        for item in data.get(key) if isinstance(data.get(key), list) else ():
+            if isinstance(item, dict) and isinstance(item.get("data"), int) and isinstance(item.get("lvl"), int):
+                builder_levels[item["data"]] = max(item["lvl"], builder_levels.get(item["data"], 0))
+    return Village(hall, buildings, building_levels=building_levels, builder_levels=builder_levels,
+                   builder_hall=builder_levels.get(1000034, 0), heroes=count("heroes"), pets=count("pets"),
                    finishing={k: tuple(sorted(v)) for k, v in finishing.items()}, counts=counts, levels=levels,
                    builder_finishing={k: tuple(sorted(v)) for k, v in builder_finishing.items()},
                    helpers={k: v for k, v in helpers.items() if v[0] > 0}, helping=helping,

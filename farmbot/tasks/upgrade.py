@@ -38,6 +38,7 @@ buildings; heroes and research take elixir, buildings gold or elixir.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import replace
 from typing import Callable
 
@@ -127,7 +128,7 @@ def builder_kinds(bcfg) -> dict[str, bool]:
 def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], last: bool = False,
             hand_over: dict | None = None, locked: dict[str, str] | None = None, total: int = 0,
             report: dict | None = None, survey: Survey | None = None, kinds: list[str] | None = None,
-            walls_after: bool | None = None) -> int:
+            walls_after: bool | None = None, village=None, now: float | None = None) -> int:
     """Spend the home village's ``full`` storages' resources on upgrades.
     ``kinds``: only these kinds of upgrade, of those on (the rest come
     before or after the walls; None: every one on). ``walls_after``: the
@@ -155,6 +156,15 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
     through for what's left to upgrade (``farmbot/upgradable.py``), done
     first. Returns how many were started."""
     ucfg = cfg.upgrade
+    if survey is not None and survey.pending_action() is not None:
+        if report is not None:
+            report.update(strategy_status="Unverified upgrade: reconcile the previous action before spending",
+                          idle=False, reserve={"gold", "elixir", "dark"})
+        return 0
+    if ucfg.strategy == "strategic_rush":
+        return _rush_upgrade(game, cfg, read_resources, full, total, report, survey,
+                             village,
+                             time.time() if now is None else now, last, walls_after)
     full = {k for k in full if k in HOME.resources}
     only_kinds = kinds
     kinds = [k for k in plan(ucfg.order, home_kinds(ucfg)) if only_kinds is None or k in only_kinds]
@@ -233,6 +243,159 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
             if not last:
                 deselect(game)  # a pinch on what's still selected would move it
     return done
+
+
+def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, village, now,
+                  last, walls_after) -> int:
+    """One verified guide target per round, using the ordinary list/payment path."""
+    from farmbot import rush
+
+    report = report if report is not None else {}
+    report.update(idle=False, reserve=set())
+
+    def status(message, reserve=()):
+        report.update(strategy_status=message, reserve=set(reserve))
+        log.info("Strategic Rush: %s", message)
+
+    if not cfg.upgrade.enabled:
+        return 0
+    reason = rush.home_block(village, now)
+    if reason:
+        status(reason, HOME.resources)
+        report["refresh"] = True
+        return 0
+    if survey is None or survey.path is None:
+        status("A per-account village/survey file is required", HOME.resources)
+        return 0
+    if not full or not all(game.has(n) for n in NEEDED):
+        status("Waiting for permitted resources or upgrade controls", HOME.resources)
+        return 0
+    loot = read_resources()
+    if loot is None:
+        status("Resources unreadable", HOME.resources)
+        return 0
+    budget = {r: getattr(loot, r) for r in HOME.resources}
+    free = free_builders(game)
+    builders = _within(free, total, cfg.upgrade.builders) if total else 0
+    if not total or free is None:
+        status("Builder availability is unverified", HOME.resources)
+        return 0
+    try:
+        forget_filters(game)
+        if not _open_list(game):
+            status("Upgrade list is unreadable", HOME.resources)
+            return 0
+        priced = {}
+        open_tab(game, "buildings", HOME)
+        names = upgradable_names(game, HOME, priced=priced)
+        if names is None:
+            status("Incomplete building survey; no completion inferred", HOME.resources)
+            return 0
+        survey.record("buildings", names)
+        targets = list(rush.home_priorities(cfg, village, names))
+        new_priced, new_names = {}, set()
+        if cfg.upgrade.new_buildings and cfg.upgrade.buildings and builders:
+            built = _free_buildings(game, HOME)
+            if built:
+                status("Placed free new buildings; refreshing progress")
+                report["refresh"] = True
+                return built
+            new_names = upgradable_names(game, HOME, priced=new_priced, kind_filter=T.FILTER_NEW)
+            if new_names is None:
+                status("New-building survey is incomplete", HOME.resources)
+                return 0
+            allowed = set(cfg.upgrade.only) if cfg.upgrade.only else None
+            new_targets = sorted(n for n in new_names if n in new_priced and
+                                 (allowed is None or n in allowed) and n not in {"Wall", "Town Hall"})
+            insertion = targets.index("Town Hall") if "Town Hall" in targets else len(targets)
+            targets[insertion:insertion] = [n for n in new_targets if n not in targets]
+        # A busy builder does not block the independent laboratory slot.
+        if builders and targets:
+            name = targets[0]
+            candidates = new_priced.get(name) if name in new_names else priced.get(name)
+            if not candidates:
+                status(f"{name}: cost/state unreadable; held", HOME.resources)
+                return 0
+            row = min(candidates, key=lambda r: r.price)
+            money = row.kind
+            capacity = cfg.storage.of("home").get(money)
+            if capacity is not None and row.price > capacity:
+                storage = {"gold": "Gold Storage", "elixir": "Elixir Storage", "dark": "Dark Elixir Storage"}[money]
+                if (cfg.storage.read_on != time.strftime("%Y-%m-%d", time.localtime(now)) or
+                        storage not in priced or (cfg.upgrade.only and storage not in cfg.upgrade.only)):
+                    status(f"{name}: required {storage} or capacity is unverified/excluded", (money,))
+                    return 0
+                name, row = storage, min(priced[storage], key=lambda r: r.price)
+                money = row.kind
+            return _profile_payment(game, read_resources, full, budget, survey, report,
+                                    name, row, HOME, "buildings", name in new_names)
+        if cfg.upgrade.lab and free_lab(game) == 1:
+            picks = rush.research_priorities(cfg, village.town_hall)
+            if picks:
+                open_tab(game, "army", HOME)
+                research_rows = {}
+                available = upgradable_names(game, HOME, "research", research_rows)
+                if available is None:
+                    status("Research survey is incomplete", HOME.resources)
+                    return 0
+                survey.record("research", available)
+                for name in picks:
+                    if name in available:
+                        if name not in research_rows:
+                            status(f"{name}: research price unreadable", HOME.resources)
+                            return 0
+                        row = min(research_rows[name], key=lambda r: r.price)
+                        return _profile_payment(game, read_resources, full, budget, survey, report,
+                                                name, row, HOME, "research")
+        reason = rush.town_hall_block(village)
+        status(reason or "No permitted building target; hero duration/pet selection require verification")
+        return 0
+    finally:
+        close_all_windows(game)
+        if not last:
+            deselect(game)
+
+
+def _profile_payment(game, read_resources, full, budget, survey, report, name, row,
+                      lst, which, new=False) -> int:
+    """Preserve intent before the existing executor can send a financial input."""
+    def status(message, reserve):
+        report.update(strategy_status=message, reserve=set(reserve), idle=False)
+        log.info("Upgrade profile: %s", message)
+
+    money = row.kind
+    if money not in full or row.price > budget[money]:
+        status(f"Funding {name}: {row.price:,} {money}", (money,))
+        return 0
+    if passed_over(row, _passed_over(game)):
+        status(f"{name}: previously blocked; dependent work held", (money,))
+        return 0
+    if not set_filter(game, lst.resource_filter[money], T.FILTER_NEW if new else None,
+                      T.SORT_COST_MAX, lst):
+        status(f"{name}: filter is unverified", (money,))
+        return 0
+    here = find_row(game, money, row.price, name, lst, which)
+    if here is None:
+        status(f"{name}: row changed; refresh required", (money,))
+        report["refresh"] = True
+        return 0
+    if not survey.start_action(name, money, here.price):
+        status("Could not preserve the pending upgrade; held", lst.resources)
+        return 0
+    outcome = _spend(game, here, budget, read_resources, name, lst, verify=True)
+    if outcome == LOCKED:
+        survey.finish_action()  # no confirmation was sent
+        _pass_over(game, here)
+        status(f"{name}: game prerequisite is blocked", (money,))
+        return 0
+    if not started(outcome):
+        status(f"{name}: outcome unverified; no replay", lst.resources)
+        report["refresh"] = True
+        return 0
+    survey.finish_action()
+    report.update(refresh=True, town_hall=name == "Town Hall")
+    status(f"Started {name}; refreshing progress", (money,))
+    return 1
 
 
 def _put_helpers_to_work(game: Game, ucfg, lst: BuildList, buildings: bool, research: bool,
@@ -441,7 +604,7 @@ def _leave(game: Game) -> None:
 
 
 def _spend(game: Game, row: Row, budget: dict[str, int], read_resources: Reader, what: str,
-           lst: BuildList) -> str:
+           lst: BuildList, verify: bool = False) -> str:
     """Upgrade ``row`` (or build it, if it's new) and check it was paid
     for; ``budget`` follows. What ``upgrade_row`` said, or FAILED if it
     wasn't paid for."""
@@ -452,6 +615,9 @@ def _spend(game: Game, row: Row, budget: dict[str, int], read_resources: Reader,
     # The open list pushes the numbers over; building something new closed it.
     after = read_resources() if outcome == PLACED else read_resources(HUD_SHIFT_PX)
     if after is None:
+        if verify:
+            log.warning("Upgrade result (%s) is unverified: resource reading failed", what)
+            return FAILED
         budget[row.kind] = before - row.price
     else:
         if getattr(after, row.kind) >= before:

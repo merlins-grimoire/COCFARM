@@ -208,3 +208,19 @@ The libraries it bundles (Qt, Fluent Widgets, OpenCV and others) are listed with
 their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 </details>
+
+### Strategic Rush (opt in)
+
+Home Village → Upgrades → Upgrade strategy offers Existing (the default) or
+Strategic Rush, based on CallMeTee's Rush Bible with current Town Hall 19 gates.
+The strategy keeps feature switches, target restrictions and builder limits.
+Custom priority settings are retained when switching back. It funds the selected
+priority rather than buying a cheaper fallback, and refreshes village data after
+verified upgrades. Unknown progress or an incomplete survey holds dependent work.
+
+A promotion may still be blocked by the game's required placements or merges.
+Hero full upgrade durations, individual pet choices and unqualified merge interactions
+are explicit support gaps; they do not fall back to unrestricted spending. Native
+qualification across every Town Hall has not been established. A pending financial
+action with an unreadable result remains held in the existing account survey cache
+until reconciled; changing strategy does not replay it.

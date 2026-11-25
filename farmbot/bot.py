@@ -1097,6 +1097,10 @@ class Bot:
         finished since unlocks them the same day."""
         if self.village is None or self.village.read_on != now.date().isoformat():
             return True
+        if self.config.upgrade.strategy == "strategic_rush":
+            from farmbot.rush import home_block
+            if home_block(self.village, now.timestamp()):
+                return True
         if not YOUNG_LOCKS & set(self.locked()):
             return False
         last = self._village_read_at.get(account)
@@ -1469,6 +1473,9 @@ class Bot:
         # before get a full storage first and the walls what's left (one
         # builder is kept for them); those after get what the walls leave.
         before, after = upgrade.around_walls(cfg.upgrade.order, upgrade.home_kinds(cfg.upgrade), cfg.walls.enabled)
+        if cfg.upgrade.strategy == "strategic_rush":
+            before, after = list(upgrade.home_kinds(cfg.upgrade)), []
+        self._rush_reserved = set()
         full: set[str] = set()
         if cfg.upgrade.enabled:
             full = self.full_storages()
@@ -1486,7 +1493,7 @@ class Bot:
             if full and (before or not after):
                 self._home_upgrades(full, before, walls_after=cfg.walls.enabled, handed=handed)
         runs_after = bool(cfg.upgrade.enabled and full and after)  # (upgrades after the walls, this round)
-        if cfg.walls.enabled:
+        if cfg.walls.enabled and not self._rush_reserved:
             self.status("Upgrading walls")
             # (With the list still open, the numbers beside it aren't read: the upgrades say what's left.)
             walls_full = self.full_storages(loot=handed.get("loot")) if cfg.walls.only_when_full else None
@@ -1518,7 +1525,16 @@ class Bot:
                                   hand_over=handed if walls_after else None, locked=self.locked(),
                                   total=self.village.builders if self.village else 0, report=report,
                                   survey=self._upgrade_survey() if first else None, kinds=kinds,
-                                  walls_after=walls_after)
+                                  walls_after=walls_after,
+                                  village=self.village if self.village and self.village.read_on else None,
+                                  now=self._now().timestamp())
+        if report.get("strategy_status"):
+            self.status(report["strategy_status"])
+        self._rush_reserved = report.get("reserve", set())
+        if report.get("refresh") and self.village is not None:
+            self.village.read_on = ""
+            if started:
+                self._village_tries.pop(self._account, None)
         self.session["upgrades"] += started
         if first or self._upgrade_report is None:
             self._upgrade_report = (report, started)

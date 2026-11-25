@@ -4904,6 +4904,11 @@ class FarmbotWindow(FluentWindow):
     def _upgrades_tab(self, page: Page) -> None:
         ups = page.add(SettingCardGroup("Upgrades"))
         self.switch(ups, "upgrade.enabled", FIF.UP, "Upgrade automatically", UPGRADE_HELP)
+        self.segments(ups, "upgrade.strategy", FIF.PIN, "Upgrade strategy",
+                      "Strategic Rush uses guide-driven priorities from verified village data. Feature switches "
+                      "and limits still apply. Unverified or excluded prerequisites and some hero-duration, pet and merge "
+                      "observations are held.",
+                      {"existing": "Existing", "strategic_rush": "Strategic Rush"}, width=120)
         self._start_amounts(ups)
         self.upgrade_list = self.priority(ups, "upgrade.order", "What to upgrade first",
                       ORDER_HELP,
@@ -4974,7 +4979,7 @@ class FarmbotWindow(FluentWindow):
         self.builders_card = self._builders(
             ups, "upgrade.builders", "How many of your builders upgrades may keep busy; the rest stay free for "
             "walls (a wall needs a free builder) or for you. Default: all but one. From your village data.")
-        self.depends("upgrade.enabled", "upgrade.start_gold", "upgrade.start_elixir", "upgrade.start_dark",
+        self.depends("upgrade.enabled", "upgrade.strategy", "upgrade.start_gold", "upgrade.start_elixir", "upgrade.start_dark",
                      "upgrade.order", "upgrade.pets", "upgrade.heroes", "upgrade.lab",
                      "upgrade.buildings", "upgrade.first", "upgrade.only", "upgrade.research_only",
                      "upgrade.equipment", "upgrade.equipment_only",
@@ -4982,6 +4987,7 @@ class FarmbotWindow(FluentWindow):
                      "upgrade.town_hall",
                      "upgrade.wait_for_town_hall", "upgrade.apprentice", "upgrade.lab_assistant",
                      "upgrade.builders")  # (not wake_up or pause_when_idle: the builder base's upgrades use it too)
+        self.depends("upgrade.strategy", "upgrade.order", "upgrade.first", when="existing")
         self.depends("upgrade.only", "upgrade.first", when=[])  # (picked buildings: no kind goes first)
         self.depends("upgrade.buildings", "upgrade.only")
         self.depends("upgrade.lab", "upgrade.research_only")

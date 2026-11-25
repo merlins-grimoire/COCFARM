@@ -828,18 +828,20 @@ def find_row(game: Game, kind: str, price: int, name: str, lst: BuildList = HOME
     return None
 
 
-def upgradable_names(game: Game, lst: BuildList = HOME, which: str = "buildings") -> set[str] | None:
+def upgradable_names(game: Game, lst: BuildList = HOME, which: str = "buildings",
+                     priced: dict[str, list[Row]] | None = None,
+                     kind_filter: str | None = None) -> set[str] | None:
     """Every name in the open tab's list, top to bottom, whatever it costs:
     what can still be upgraded (or built) there. Filtered by nothing; only
     a list read through to its end with every row's name read counts, else
     None (so one misread never makes a building look maxed)."""
     from farmbot.tasks import row_names
 
-    if not set_filter(game, None, None, T.SORT_COST_MAX, lst):
+    if not set_filter(game, None, kind_filter, T.SORT_COST_MAX, lst):
         return None
     to_top(game)
     try:
-        return _names_to_the_end(game, lst, which)
+        return _names_to_the_end(game, lst, which, priced)
     finally:
         to_top(game)  # (as the upgrades after it expect: a list from its top)
 
@@ -859,7 +861,8 @@ def to_top(game: Game) -> None:
 
 
 @_swiping
-def _names_to_the_end(game: Game, lst: BuildList, which: str) -> set[str] | None:
+def _names_to_the_end(game: Game, lst: BuildList, which: str,
+                      priced: dict[str, list[Row]] | None = None) -> set[str] | None:
     from farmbot.tasks import row_names
 
     w, h = game.size
@@ -879,6 +882,12 @@ def _names_to_the_end(game: Game, lst: BuildList, which: str) -> set[str] | None
             log.info("Upgrades: %d row(s) of the list without a name read: not sure what's left to upgrade",
                      len(unread))
             return None
+        if priced is not None:
+            for row, name in named.items():
+                if name:
+                    held = priced.setdefault(name, [])
+                    if not any((r.kind, r.price, r.look) == (row.kind, row.price, row.look) for r in held):
+                        held.append(row)
         seen |= {n for _, n in lines if n}
         if list_ends_here(game):
             return seen

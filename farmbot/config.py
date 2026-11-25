@@ -636,6 +636,7 @@ class UpgradeConfig:
     or holds the amount set for it (see ``farmbot/tasks/upgrade.py``)."""
 
     enabled: bool = False
+    strategy: str = "existing"
     # Start on a resource once it reaches this much, not only once its
     # storages are full (0: once they're full).
     start_gold: int = 0
@@ -695,6 +696,7 @@ class UpgradeConfig:
 
 
 WALL_RESOURCES = ("gold", "elixir", "both")
+UPGRADE_STRATEGIES = ("existing", "strategic_rush")
 UPGRADE_FIRST = ("defense", "resource", "army", "none")
 # "walls": where the walls take their turn (they have their own settings: walls.*, builder.walls*).
 # "equipment": hero equipment (ore, at once). An older file without it gets it last.
@@ -930,6 +932,8 @@ class Config:
             raise ValueError(f"builder.corner must be one of {BUILDER_CORNERS}")
         if self.walls.use not in WALL_RESOURCES:
             raise ValueError(f"walls.use must be one of {WALL_RESOURCES}")
+        if self.upgrade.strategy not in UPGRADE_STRATEGIES:
+            raise ValueError(f"upgrade.strategy must be one of {UPGRADE_STRATEGIES}")
         if self.upgrade.first not in UPGRADE_FIRST:
             raise ValueError(f"upgrade.first must be one of {UPGRADE_FIRST}")
         if self.builder.upgrade_first not in UPGRADE_FIRST:

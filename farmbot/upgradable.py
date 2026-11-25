@@ -67,6 +67,13 @@ def save(path: str | Path, which: str, village: townhall.Village, names: set[str
     th, lab = levels(village)
     kept[which] = {"town_hall": th, "lab": lab, "on": on, "names": sorted(names)}
     path = Path(path)
+    if path.exists():
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            previous = {}
+        if "pending_action" in previous:
+            kept["pending_action"] = previous["pending_action"]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(kept, indent=1), encoding="utf-8")
 
@@ -184,6 +191,41 @@ class Survey:
 
     def due(self, which: str) -> bool:
         return self.path is not None and due(self.path, self.village, which, self.today)
+
+    def pending_action(self) -> dict | None:
+        """An unverified profile payment survives restarts in the existing cache."""
+        if self.path is None or not Path(self.path).exists():
+            return None
+        try:
+            data = json.loads(Path(self.path).read_text(encoding="utf-8"))
+            return data.get("pending_action") if isinstance(data, dict) else {"error": "unreadable cache"}
+        except (OSError, ValueError):
+            return {"error": "unreadable cache"}
+
+    def start_action(self, name: str, resource: str, price: int) -> bool:
+        if self.path is None or self.pending_action() is not None:
+            return False
+        path = Path(self.path)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            data["pending_action"] = {"name": name, "resource": resource, "price": price,
+                                      "timestamp": self.village.timestamp if self.village else 0}
+            self._write_action(data)
+            return True
+        except (OSError, ValueError, TypeError):
+            return False
+
+    def finish_action(self) -> None:
+        data = json.loads(Path(self.path).read_text(encoding="utf-8"))
+        data.pop("pending_action", None)
+        self._write_action(data)
+
+    def _write_action(self, data: dict) -> None:
+        path = Path(self.path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        temporary.replace(path)
 
     def record(self, which: str, names: set[str]) -> None:
         if self.path is None or self.village is None:
