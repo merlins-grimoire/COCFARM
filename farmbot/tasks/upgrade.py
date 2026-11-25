@@ -309,7 +309,7 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             # The generic free placer cannot identify allowed names. Do not bypass a restriction.
             built = 0 if cfg.upgrade.only else _free_buildings(game, HOME)
             if built:
-                status("Placed free new buildings; refreshing progress")
+                status("Placed free new buildings; refreshing progress", HOME.resources)
                 report["refresh"] = True
                 return built
             new_names = upgradable_names(game, HOME, priced=new_priced, kind_filter=T.FILTER_NEW)

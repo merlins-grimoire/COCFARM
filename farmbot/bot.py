@@ -1548,6 +1548,8 @@ class Bot:
         if report.get("strategy_status"):
             self.status(report["strategy_status"])
         self._rush_reserved = report.get("reserve", set())
+        if report.get("refresh"):
+            self._rush_reserved = {"gold", "elixir", "dark"}
         if report.get("refresh") and self.village is not None:
             self.village.read_on = ""
             if started:

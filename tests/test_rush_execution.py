@@ -219,3 +219,34 @@ def test_profile_funding_prevents_walls_from_siphoning_resources(tmp_path, monke
     monkeypatch.setattr(village_tasks,"upgrade_walls",lambda *a,**k:walls.append(True) or 0)
     bot._upgrades()
     assert len(walls) == expected_walls
+
+
+def test_actual_bot_free_placement_keeps_walls_held_until_refresh(profile_world, monkeypatch):
+    from farmbot.tasks import village as village_tasks
+    w = profile_world
+    w.cfg.upgrade.only = []
+    w.cfg.upgrade.new_buildings = True
+    w.cfg.walls.enabled, w.cfg.walls.only_when_full = True, False
+    w.village.builders, w.village.read_on = 2, "2026-11-24"
+    w.game.ledger = SimpleNamespace(begin=lambda *a:None)
+    w.game.built_new = 0
+    monkeypatch.setattr(upgrade,"_free_buildings",lambda *a:1)
+    bot = Bot.__new__(Bot)
+    bot.config, bot.village, bot.game = w.cfg, w.village, w.game
+    bot._account = "ExampleFarm"
+    bot._village_path = lambda account:w.survey.path.with_name("ExampleFarm.village.json")
+    bot._now = lambda:datetime.fromtimestamp(w.now)
+    bot._on_village, bot._upgrade_report = None, None
+    bot._village_tries, bot.session = {}, Counter()
+    bot.status = lambda *a:None
+    bot.full_storages = lambda *a,**k:{"gold","elixir"}
+    bot._recheck_storages, bot._upgrade_amounts_reached = lambda *a:False, lambda:set()
+    bot.read_resources = lambda *a:Loot(1000,100,0)
+    bot._walls_known = None
+    bot._not_yet = lambda *a:False
+    def no_wall_input(*args, **kwargs):
+        raise AssertionError("free placement released funding before fresh progress")
+    monkeypatch.setattr(village_tasks,"upgrade_walls",no_wall_input)
+    bot._upgrades()
+    assert not w.village.read_on and bot.session["upgrades"] == 1
+    assert bot._rush_reserved == {"gold","elixir","dark"}
