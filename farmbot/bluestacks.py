@@ -173,6 +173,42 @@ def _player_listing(strict: bool) -> str:
         return ""
 
 
+def _visible_window_titles(pid: int) -> list[str]:
+    """Visible top-level titles belonging to this exact native process."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    for name, args, result in [
+        ("EnumWindows", [enum_proc, wintypes.LPARAM], wintypes.BOOL),
+        ("IsWindowVisible", [wintypes.HWND], wintypes.BOOL),
+        ("GetWindowThreadProcessId", [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
+        ("GetWindowTextLengthW", [wintypes.HWND], ctypes.c_int),
+        ("GetWindowTextW", [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+    ]:
+        fn = getattr(user32, name)
+        fn.argtypes, fn.restype = args, result
+    titles = []
+
+    @enum_proc
+    def each(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            text = ctypes.create_unicode_buffer(user32.GetWindowTextLengthW(hwnd) + 1)
+            user32.GetWindowTextW(hwnd, text, len(text))
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if (owner.value == pid and user32.IsWindowVisible(hwnd)
+                    and user32.GetWindowTextLengthW(hwnd) == len(text.value)):
+                titles.append(text.value)
+        return True
+
+    if not user32.EnumWindows(each, 0):
+        raise DeviceError("Couldn't check BlueStacks' player window titles")
+    return titles
+
+
 def players(listing: str | None = None, *, strict: bool = False) -> list[tuple[int, str]]:
     """The BlueStacks windows open: (process id, the instance it shows).
     Each is an HD-Player.exe started with ``--instance <name>``; one
@@ -197,12 +233,19 @@ def players(listing: str | None = None, *, strict: bool = False) -> list[tuple[i
         if strict and (not pid.isdigit() or int(pid) <= 0 or any(p == int(pid) for p, _ in found)):
             raise DeviceError("BlueStacks' process listing is incomplete or ambiguous")
         if strict and not command_line.strip():
-            from farmbot import ports
+            from farmbot import claims, ports
 
             install = find_install()
             if not title:
                 raise _InventoryChanging("BlueStacks' player window is still starting or closing")
             matches = [i for i in install.instances if i.display_name == title] if install and title else []
+            started = None
+            if not matches and install:
+                started = claims._started(int(pid))
+                if started is None:
+                    raise DeviceError("Couldn't verify BlueStacks' player creation time")
+                titles = _visible_window_titles(int(pid))
+                matches = [i for i in install.instances if i.display_name in titles]
             if len(matches) != 1:
                 raise DeviceError("BlueStacks' hidden process command line has no unique window title")
             image = ports.process_path(int(pid))
@@ -210,6 +253,8 @@ def players(listing: str | None = None, *, strict: bool = False) -> list[tuple[i
                 raise _InventoryChanging("BlueStacks' player process is still starting or closing")
             if image != install.player_exe:
                 raise DeviceError("Couldn't verify BlueStacks' player executable")
+            if started is not None and claims._started(int(pid)) != started:
+                raise DeviceError("BlueStacks' player changed while checking its window titles")
             found.append((int(pid), matches[0].name))
             continue
         if strict and not re.search(r'(?:^|[\\/])HD-Player\.exe(?:"|\s|$)', command_line, re.I):

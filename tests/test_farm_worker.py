@@ -19,6 +19,7 @@ def eventually(check):
 
 @pytest.fixture
 def world(monkeypatch):
+    native_identity, native_claim, native_release = bluestacks.emulator_identity, claims.claim, claims.release
     instances.active.clear()
     resident, opened, closed, bots = set(), [], [], []
     threads = []
@@ -139,6 +140,34 @@ def test_worker_admission_rotates_without_replacing_bot(world):
     assert all(bot.rounds == 2 for bot in world.bots)
     assert set(world.opened[:2]) == initial
     assert set(world.opened[2:4]) == queued
+
+
+def test_generic_companion_window_worker_exits_and_releases_claim(world, monkeypatch, tmp_path):
+    from farmbot import ports
+    from pathlib import Path
+
+    install = bluestacks.Install(Path('BlueStacks'), Path('data'), True,
+                                 [bluestacks.Instance('instance-1', 'TestInstance', 5555)])
+    monkeypatch.setattr(bluestacks, 'emulator_identity', world.native_identity)
+    monkeypatch.setattr(bluestacks, 'find_install', lambda: install)
+    monkeypatch.setattr(bluestacks, '_player_listing',
+                        lambda strict: '1\t\tHD-Player' if world.resident else '')
+    monkeypatch.setattr(bluestacks, '_visible_window_titles', lambda pid: ['HD-Player', 'TestInstance'])
+    monkeypatch.setattr(ports, 'process_path', lambda pid: install.player_exe)
+    monkeypatch.setattr(claims, 'FOLDER', tmp_path)
+    monkeypatch.setattr(claims, '_started', lambda pid: 100)
+    monkeypatch.setattr(claims, 'claim', world.native_claim)
+    monkeypatch.setattr(claims, 'release', world.native_release)
+    hub = SimpleNamespace(farm_queue=instances.FarmQueue(1))
+    _, _, thread = worker(1, hub, world)
+    eventually(lambda: bool(world.bots))
+    assert len(list(tmp_path.glob('*.json'))) == 1
+    world.gate.set()
+    thread.join(3)
+    assert not thread.is_alive()
+    assert world.closed == ['instance-1']
+    assert not world.resident and not hub.farm_queue.active and not hub.farm_queue.held
+    assert list(tmp_path.glob('*.json')) == []
 
 
 def test_unknown_cleanup_keeps_slot_and_queued_cancel_never_opens(world):
