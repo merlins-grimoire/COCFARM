@@ -252,3 +252,68 @@ def test_actual_bot_free_placement_keeps_walls_held_until_refresh(profile_world,
     bot._upgrades()
     assert not w.village.read_on and bot.session["upgrades"] == 1
     assert bot._rush_reserved == {"gold","elixir","dark"}
+
+
+@pytest.mark.parametrize('new_name', ['Gold Mine', 'Laboratory'])
+def test_new_placement_precedes_existing_offense(profile_world, monkeypatch, new_name):
+    w = profile_world
+    w.cfg.upgrade.only = []
+    w.cfg.upgrade.new_buildings = True
+    old = build_list.Row('elixir', 200, 0, 100, 10)
+    new = build_list.Row('gold', 50, 0, 200, 10)
+    monkeypatch.setattr(upgrade, '_free_buildings', lambda *a: 0)
+    def scan(game, lst, which='buildings', priced=None, kind_filter=None):
+        priced.update({new_name: [new]} if kind_filter else {'Laboratory': [old]})
+        return set(priced)
+    monkeypatch.setattr(upgrade, 'upgradable_names', scan)
+    chosen = []
+    def payment(game, reader, full, budget, survey, report, name, row, lst, which, new=False):
+        chosen.append((name, row, new))
+        return 1
+    monkeypatch.setattr(upgrade, '_profile_payment', payment)
+    assert upgrade.upgrade(w.game, w.cfg, lambda *a: Loot(1000, 1000, 0), {'gold', 'elixir'},
+                           total=2, survey=w.survey, village=w.village, now=w.now, report={}) == 1
+    assert chosen == [(new_name, new, True)]
+
+
+@pytest.mark.parametrize('new_name', ['Gold Mine', 'Wall'])
+def test_unpriced_new_placement_holds_before_town_hall(profile_world, monkeypatch, new_name):
+    w = profile_world
+    w.cfg.upgrade.only = []
+    w.cfg.upgrade.new_buildings = w.cfg.upgrade.town_hall = True
+    monkeypatch.setattr(upgrade, '_free_buildings', lambda *a: 0)
+    def scan(game, lst, which='buildings', priced=None, kind_filter=None):
+        if kind_filter:
+            return {new_name}
+        priced['Town Hall'] = build_list.Row('gold', 100, 0, 100, 10),
+        return set(priced)
+    monkeypatch.setattr(upgrade, 'upgradable_names', scan)
+    def no_payment(*a, **k):
+        raise AssertionError('unknown placement cost must not allow Town Hall payment')
+    monkeypatch.setattr(upgrade, '_profile_payment', no_payment)
+    report = {}
+    assert upgrade.upgrade(w.game, w.cfg, lambda *a: Loot(1000, 1000, 0), {'gold', 'elixir'},
+                           total=2, survey=w.survey, village=w.village, now=w.now, report=report) == 0
+    assert new_name in report['strategy_status']
+    assert report['reserve'] == {'gold', 'elixir', 'dark'}
+
+
+def test_running_lab_upgrade_does_not_starve_independent_research(profile_world, monkeypatch):
+    w = profile_world
+    w.cfg.upgrade.only = []
+    w.cfg.upgrade.lab = True
+    w.cfg.upgrade.research_only = ['Barbarian']
+    w.village.building_levels[1000007] = {1: 1}
+    w.village.finishing[1000007] = (w.now + 3600,)
+    w.rows.clear()
+    w.rows.update({'Laboratory': [build_list.Row('elixir', 200, 0, 100, 10)],
+                   'Clan Castle': [build_list.Row('gold', 200, 0, 200, 10)],
+                   'Barbarian': [build_list.Row('elixir', 50, 0, 300, 10)]})
+    monkeypatch.setattr(upgrade, 'free_lab', lambda *a: 1)
+    paid = []
+    monkeypatch.setattr(upgrade, 'upgrade_row', lambda game, row, lst: paid.append(row.kind) or build_list.UPGRADED)
+    report = {}
+    assert upgrade.upgrade(w.game, w.cfg, lambda *a: Loot(100, 50 if paid else 100, 0),
+                           {'gold', 'elixir'}, total=2, survey=w.survey, village=w.village,
+                           now=w.now, report=report) == 1
+    assert paid == ['elixir'] and report['reserve'] == {'gold', 'elixir'}

@@ -102,12 +102,25 @@ def test_hero_hall_floor_blocks_town_hall():
     assert 'Town Hall' not in names(low) and 'Hero Hall' in names(low)
     ok = export(13, [(rush.HERO_HALL, 7, 1)])
     assert 'Town Hall' in names(ok)
-    assert names(ok).index('Town Hall') < names(ok).index('Laboratory')
+    assert names(ok).index('Laboratory') < names(ok).index('Town Hall')
 
 
-def test_early_th_follows_camps_and_cc():
+def test_early_th_follows_offense():
     n = names(export(2))
-    assert n[:3] == ('Army Camp', 'Clan Castle', 'Town Hall')
+    assert n[:3] == ('Laboratory', 'Army Camp', 'Clan Castle')
+    assert n.index('Barracks') < n.index('Town Hall')
+
+
+def test_shared_offense_order_at_every_supported_town_hall():
+    order = ('Laboratory', 'Army Camp', 'Clan Castle', 'Barracks', 'Dark Barracks',
+             'Spell Factory', 'Dark Spell Factory', 'Blacksmith', 'Hero Hall',
+             'Workshop', 'Pet House')
+    for th in range(2, 20):
+        n = names(export(th))
+        assert tuple(x for x in n if x in order) == order, th
+        if 'Town Hall' in n:
+            assert n.index('Town Hall') > max(n.index(x) for x in order), th
+        assert rush.home_priorities(cfg(), export(th), {'Spell Factory', 'Town Hall'})[0] == 'Spell Factory'
 
 
 def test_rules_cover_th1_to_th19():
@@ -135,7 +148,7 @@ def test_unavailable_names_are_filtered_not_assumed_done():
 
 def test_only_and_toggles():
     v = export(2)
-    assert names(v, only=('Laboratory',)) == ('Town Hall', 'Laboratory')
+    assert names(v, only=('Laboratory',)) == ('Laboratory', 'Town Hall')
     assert names(v, buildings=False) == ()
     assert 'Town Hall' not in names(v, town_hall=False)
 

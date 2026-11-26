@@ -316,11 +316,15 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             if new_names is None:
                 status("New-building survey is incomplete", HOME.resources)
                 return 0
+            if "Wall" in new_names:
+                status("New Wall placement requires verification; held", HOME.resources)
+                return 0
             allowed = set(cfg.upgrade.only) if cfg.upgrade.only else None
-            new_targets = sorted(n for n in new_names if n in new_priced and
+            new_targets = sorted(n for n in new_names if
                                  (allowed is None or n in allowed) and n not in {"Wall", "Town Hall"})
-            insertion = targets.index("Town Hall") if "Town Hall" in targets else len(targets)
-            targets[insertion:insertion] = [n for n in new_targets if n not in targets]
+            # New placements come before existing upgrades, even for the same building name.
+            # Keep unpriced names: selecting one must hold, not silently advance the Town Hall.
+            targets = new_targets + [n for n in targets if n not in new_targets]
         # A busy builder does not block the independent laboratory slot.
         if targets:
             name = targets[0]

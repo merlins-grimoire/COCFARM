@@ -36,6 +36,13 @@ GATES = {16: {RICOCHET: 2, MULTI_ARCHER: 2}, 17: {RICOCHET: 3, MULTI_ARCHER: 3, 
 # Permanent defense order at Town Hall 19.
 CORE = (MONOLITH, REVENGE, SCATTER, INFERNO, XBOW, RICOCHET, MULTI_ARCHER, SUPER_WIZARD)
 
+# One sequence at every Town Hall; the surveyed game list supplies availability.
+OFFENSE = (LAB, CAMP, CC, BARRACKS, DARK_BARRACKS, SPELL_F, DARK_SPELL_F,
+           BLACKSMITH, HERO_HALL, WORKSHOP, PET_HOUSE)
+OFFENSE_DESCRIPTION = ("New placements; Laboratory; Camps/Clan Castle; Barracks/Spell Factories; "
+                       "Blacksmith/Hero Hall/Workshop/Pet House; promotion prerequisites, then Town Hall; "
+                       "core defense catch-up at cap. Research runs independently within funding limits.")
+
 # Policies that must stay held: no legacy fallback.
 HELD = {'heroes': 'full 8-day base durations are unavailable: heroes are never auto-chosen, '
                   'and neither the remaining timer nor max-all-heroes replaces them',
@@ -47,25 +54,25 @@ def _r(required: str, recommended: str = '', defer: str = '', notes: str = 'guid
 
 
 HOME_RULES: dict[int, dict] = {
-    1: _r('Tutorial state must be verified', 'Camps/Clan Castle, then advance; useful offense while waiting', 'Optional defenses, walls, unrelated research', 'Tutorial execution unsupported; hold'),
-    2: _r('Game-required placements; sufficient gold/capacity and builder', 'Camps/Clan Castle, then advance; useful offense while waiting', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    3: _r('Game-required placements; sufficient gold/capacity and builder', 'Camps/Clan Castle, then advance; useful offense while waiting', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    4: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', 'Camps/Clan Castle, then advance; useful offense while waiting', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    5: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', 'Camps/Clan Castle, then advance; useful offense while waiting', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    6: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', 'Camps/Clan Castle, then advance; useful offense while waiting', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    7: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', 'Camps/Clan Castle, then advance; useful offense while waiting', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    8: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 2', 'Camps/Clan Castle, then advance; useful offense while waiting; Blacksmith', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    9: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 3', 'Camps/Clan Castle, then advance; useful offense while waiting; Blacksmith', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    10: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 3', 'Camps/Clan Castle, then advance; useful offense while waiting; Blacksmith', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    11: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 5', 'Camps/Clan Castle, then advance; useful offense while waiting; Blacksmith', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    12: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 5', 'Camps/Clan Castle, then advance; useful offense while waiting; Blacksmith', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    13: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 7', 'Attack capacity, useful unlocks and required promotion work; Blacksmith', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    14: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 7', 'Attack capacity, useful unlocks and required promotion work; Blacksmith; Pet House', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    15: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9', 'Attack capacity, useful unlocks and required promotion work; Blacksmith; Pet House', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    16: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9; two Ricochet/two Multi-Archer; Eagle 7', 'Attack capacity, useful unlocks and required promotion work; Blacksmith; Pet House', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    17: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9; three Ricochet/three Multi-Archer; one Multi-Gear', 'Attack capacity, useful unlocks and required promotion work; Blacksmith; Pet House', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    18: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9; two Super Wizard Towers', 'Attack capacity, useful unlocks and required promotion work; Blacksmith; Pet House', 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
-    19: _r('Current cap; no next Town Hall', 'Offense and permitted heroes/pets, then low-level permanent defense catch-up and core defenses', 'Temporary content and unverified new-defense ranks', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    1: _r('Tutorial state must be verified', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Tutorial execution unsupported; hold'),
+    2: _r('Game-required placements; sufficient gold/capacity and builder', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    3: _r('Game-required placements; sufficient gold/capacity and builder', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    4: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    5: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    6: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    7: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 1', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    8: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 2', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    9: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 3', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    10: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 3', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    11: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 5', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    12: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 5', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    13: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 7', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    14: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 7', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    15: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    16: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9; two Ricochet/two Multi-Archer; Eagle 7', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    17: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9; three Ricochet/three Multi-Archer; one Multi-Gear', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    18: _r('Game-required placements; sufficient gold/capacity and builder; Hero Hall 9; two Super Wizard Towers', OFFENSE_DESCRIPTION, 'Optional defenses, walls, unrelated research', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
+    19: _r('Current cap; no next Town Hall', OFFENSE_DESCRIPTION, 'Temporary content and unverified new-defense ranks', 'Synthetic rules; actual placement/merge eligibility checked in game; hero duration/pet choice held when unknown'),
 }
 
 
@@ -143,19 +150,6 @@ def _prereq_ids(v) -> list[int]:
     return ids
 
 
-def _offense(v) -> list[int]:
-    th = v.town_hall
-    ids = [CAMP, CC]
-    if th >= 8:
-        ids.append(BLACKSMITH)
-    if th < 13 or th == 19 or _hh_short(v):
-        ids.append(HERO_HALL)
-    ids += [LAB, BARRACKS, DARK_BARRACKS, SPELL_F, DARK_SPELL_F, WORKSHOP]
-    if th >= 14:
-        ids.append(PET_HOUSE)
-    return ids
-
-
 def _defense_order(v) -> list[int]:
     '''Permanent defenses, lowest per-instance level first, ties by the core order.'''
     live = [i for i in CORE if v.building_levels.get(i)
@@ -169,14 +163,10 @@ def home_priorities(cfg, village, available: set[str]) -> tuple[str, ...]:
     if village is None or not 2 <= village.town_hall <= 19:
         return ()
     th = village.town_hall
-    offense = _offense(village)
     tail = [TOWN_HALL] if town_hall_block(village) is None else []
-    if th <= 12:
-        ids = offense[:2] + ([HERO_HALL] if _hh_short(village) else []) + tail + offense[2:]
-    elif th < 19:
-        ids = offense[:2] + ([BLACKSMITH] if th >= 8 else []) + _prereq_ids(village) + tail + offense[2:]
-    else:
-        ids = offense + _defense_order(village)
+    ids = list(OFFENSE) + _prereq_ids(village) + tail
+    if th == 19:
+        ids += _defense_order(village)
     names: list[str] = []
     for i in ids:
         n = _name(i)
