@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from farmbot import upgradable, townhall
+from farmbot import gamedata, upgradable, townhall
 from farmbot.config import Config
 from farmbot.tasks import upgrade, build_list
 from farmbot.tasks.search import Loot
@@ -284,7 +284,7 @@ def test_unpriced_new_placement_holds_before_town_hall(profile_world, monkeypatc
     monkeypatch.setattr(upgrade, '_free_buildings', lambda *a: 0)
     def scan(game, lst, which='buildings', priced=None, kind_filter=None):
         if kind_filter:
-            return {new_name}
+            return {new_name, gamedata.BUILDINGS[townhall.BUILDERS_HUT]}
         priced['Town Hall'] = build_list.Row('gold', 100, 0, 100, 10),
         return set(priced)
     monkeypatch.setattr(upgrade, 'upgradable_names', scan)
@@ -296,6 +296,34 @@ def test_unpriced_new_placement_holds_before_town_hall(profile_world, monkeypatc
                            total=2, survey=w.survey, village=w.village, now=w.now, report=report) == 0
     assert new_name in report['strategy_status']
     assert report['reserve'] == {'gold', 'elixir', 'dark'}
+
+
+@pytest.mark.parametrize('new_name', [None, 'Gold Mine', 'Laboratory'])
+def test_optional_new_gem_hut_does_not_block_ordinary_offense(profile_world, monkeypatch, new_name):
+    w = profile_world
+    w.cfg.upgrade.only = []
+    w.cfg.upgrade.new_buildings = True
+    hut = gamedata.BUILDINGS[townhall.BUILDERS_HUT]
+    old = build_list.Row('elixir', 200, 0, 100, 10)
+    new = build_list.Row('gold', 50, 0, 200, 10)
+    monkeypatch.setattr(upgrade, '_free_buildings', lambda *a: 0)
+    def scan(game, lst, which='buildings', priced=None, kind_filter=None):
+        if kind_filter:
+            if new_name:
+                priced[new_name] = [new]
+            return {hut, new_name} if new_name else {hut}
+        priced['Laboratory'] = [old]
+        return set(priced)
+    monkeypatch.setattr(upgrade, 'upgradable_names', scan)
+    chosen = []
+    def payment(game, reader, full, budget, survey, report, name, row, lst, which, new=False):
+        assert name != hut, 'ordinary resource profile must not dispatch a gem-hut purchase'
+        chosen.append((name, row, new))
+        return 1
+    monkeypatch.setattr(upgrade, '_profile_payment', payment)
+    assert upgrade.upgrade(w.game, w.cfg, lambda *a: Loot(1000, 1000, 0), {'gold', 'elixir'},
+                           total=2, survey=w.survey, village=w.village, now=w.now, report={}) == 1
+    assert chosen == [(new_name or 'Laboratory', new if new_name else old, bool(new_name))]
 
 
 def test_running_lab_upgrade_does_not_starve_independent_research(profile_world, monkeypatch):

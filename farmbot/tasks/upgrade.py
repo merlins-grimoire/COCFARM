@@ -43,6 +43,7 @@ from types import SimpleNamespace
 from dataclasses import replace
 from typing import Callable
 
+from farmbot import gamedata, townhall
 from farmbot.config import BuilderConfig, Config
 from farmbot.diag import FILE_ONLY
 from farmbot.game import Game, T
@@ -320,8 +321,10 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
                 status("New Wall placement requires verification; held", HOME.resources)
                 return 0
             allowed = set(cfg.upgrade.only) if cfg.upgrade.only else None
+            # New Builder's Huts cost gems; this queue handles ordinary resources only.
             new_targets = sorted(n for n in new_names if
-                                 (allowed is None or n in allowed) and n not in {"Wall", "Town Hall"})
+                                 (allowed is None or n in allowed) and
+                                 n not in {"Wall", "Town Hall", gamedata.BUILDINGS[townhall.BUILDERS_HUT]})
             # New placements come before existing upgrades, even for the same building name.
             # Keep unpriced names: selecting one must hold, not silently advance the Town Hall.
             targets = new_targets + [n for n in targets if n not in new_targets]
