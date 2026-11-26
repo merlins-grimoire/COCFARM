@@ -305,10 +305,11 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             from farmbot import bob
             home_targets = bob.home_priorities(cfg, village, names)
             targets = list(home_targets) if bob_home else list(dict.fromkeys((*targets[:2], *home_targets, *targets[2:])))
-        new_priced, new_names = {}, set()
-        if not bob_home and cfg.upgrade.new_buildings and cfg.upgrade.buildings and builders:
+        new_priced, new_names, new_targets = {}, set(), []
+        if cfg.upgrade.buildings and builders:
             # The generic free placer cannot identify allowed names. Do not bypass a restriction.
-            built = 0 if cfg.upgrade.only else _free_buildings(game, HOME)
+            place_new = not bob_home and cfg.upgrade.new_buildings
+            built = _free_buildings(game, HOME) if place_new and not cfg.upgrade.only else 0
             if built:
                 status("Placed free new buildings; refreshing progress", HOME.resources)
                 report["refresh"] = True
@@ -317,12 +318,12 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             if new_names is None:
                 status("New-building survey is incomplete", HOME.resources)
                 return 0
-            if "Wall" in new_names:
+            if place_new and "Wall" in new_names:
                 status("New Wall placement requires verification; held", HOME.resources)
                 return 0
             allowed = set(cfg.upgrade.only) if cfg.upgrade.only else None
             # New Builder's Huts cost gems; this queue handles ordinary resources only.
-            new_targets = sorted(n for n in new_names if
+            new_targets = sorted(n for n in new_names if place_new and
                                  (allowed is None or n in allowed) and
                                  n not in {"Wall", "Town Hall", gamedata.BUILDINGS[townhall.BUILDERS_HUT]})
             # New placements come before existing upgrades, even for the same building name.
@@ -331,7 +332,11 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
         # A busy builder does not block the independent laboratory slot.
         if targets:
             name = targets[0]
-            candidates = new_priced.get(name) if name in new_names else priced.get(name)
+            new = name in new_targets
+            if not new and name in new_names:
+                status(f"{name}: existing upgrade/new placement is ambiguous; held", HOME.resources)
+                return 0
+            candidates = new_priced.get(name) if new else priced.get(name)
             if not candidates:
                 status(f"{name}: cost/state unreadable; held", HOME.resources)
                 return 0
@@ -341,21 +346,32 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             if capacity is not None and row.price > capacity:
                 storage = {"gold": "Gold Storage", "elixir": "Elixir Storage", "dark": "Dark Elixir Storage"}[money]
                 if (cfg.storage.read_on != time.strftime("%Y-%m-%d", time.localtime(now)) or
-                        storage not in priced or (cfg.upgrade.only and storage not in cfg.upgrade.only)):
-                    status(f"{name}: required {storage} or capacity is unverified/excluded", (money,))
-                    return 0
-                name, row = storage, min(priced[storage], key=lambda r: r.price)
-                money = row.kind
-            if builders:
+                        not priced.get(storage) or storage in new_names or
+                        (cfg.upgrade.only and storage not in cfg.upgrade.only)):
+                    status(f"{name}: required {storage}/capacity unverified, excluded or New ambiguous", (money,))
+                    row = None  # This currency stays reserved; independent research can still proceed.
+                else:
+                    name, row = storage, min(priced[storage], key=lambda r: r.price)
+                    money, new = row.kind, False
+            if row is not None and builders:
                 made = _profile_payment(game, read_resources, full, budget, survey, report,
-                                        name, row, HOME, "buildings", name in new_names)
+                                        name, row, HOME, "buildings", new)
                 if made or survey.pending_action() is not None:
                     return made
-            else:
+            elif row is not None:
                 status(f"Waiting for an allowed builder: funding {name}", (money,))
         building_reserve = set(report.get("reserve", ()))
         building_status = report.get("strategy_status", "")
-        if not bob_home and cfg.upgrade.lab and free_lab(game) == 1:
+        if not bob_home and cfg.upgrade.lab:
+            open_tab(game, "army", HOME)
+            lab_free = tab_free(game, "army", HOME)
+            if lab_free is None:
+                status((building_status + "; " if building_status else "") + "Research slot unreadable; held",
+                       building_reserve or HOME.resources)
+                return 0
+        else:
+            lab_free = 0
+        if lab_free == 1:
             picks = rush.research_priorities(cfg, village.town_hall)
             if picks:
                 open_tab(game, "army", HOME)
@@ -637,8 +653,15 @@ def _bob_upgrade(game, bcfg, read_resources, full, last, total, report, village,
                 return made
         held = set(report.get("reserve", ()))
         previous = report.get("strategy_status", "")
-        if bcfg.upgrade_lab and free_lab(game) == 1:
+        if bcfg.upgrade_lab:
             open_tab(game, "army", BUILDER)
+            lab_free = tab_free(game, "army", BUILDER)
+            if lab_free is None:
+                status((previous + "; " if previous else "") + "Research slot unreadable; held")
+                return 0
+        else:
+            lab_free = 0
+        if lab_free == 1:
             research_rows = {}
             available = upgradable_names(game, BUILDER, "research", research_rows)
             if available is None:

@@ -49,7 +49,7 @@ def test_busy_gold_target_allows_independent_elixir_lab(profile_world, monkeypat
     w.rows.update({'Clan Castle': [build_list.Row('gold', 200, 0, 100, 10)],
                    'Barbarian': [build_list.Row('elixir', 50, 0, 200, 10)]})
     monkeypatch.setattr(upgrade, 'free_builders', lambda *a: 1)
-    monkeypatch.setattr(upgrade, 'free_lab', lambda *a: 1)
+    monkeypatch.setattr(upgrade, 'tab_free', lambda *a: 1)
     paid = []
     monkeypatch.setattr(upgrade, 'upgrade_row', lambda game, row, lst: paid.append(row.kind) or build_list.UPGRADED)
     report = {}
@@ -137,7 +137,7 @@ def builder_rows(tmp_path, monkeypatch):
     monkeypatch.setattr(upgrade, '_open_list', lambda *a: True)
     monkeypatch.setattr(upgrade, 'free_builders', lambda *a: 2)
     monkeypatch.setattr(upgrade, '_free_buildings', lambda *a: 0)
-    monkeypatch.setattr(upgrade, 'free_lab', lambda *a: 0)
+    monkeypatch.setattr(upgrade, 'tab_free', lambda *a: 0)
     return SimpleNamespace(cfg=cfg, village=v, survey=survey, old=old, new=new,
                            game=SimpleNamespace(has=lambda *a: True))
 

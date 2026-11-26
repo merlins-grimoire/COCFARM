@@ -67,6 +67,8 @@ def profile_world(monkeypatch, tmp_path):
     rows = {"Army Camp": [build_list.Row("elixir", 200, 0, 100, 10)],
             "Clan Castle": [build_list.Row("gold", 50, 0, 200, 10)]}
     def scan(game, lst, which="buildings", priced=None, **kwargs):
+        if kwargs.get('kind_filter') == build_list.T.FILTER_NEW:
+            return set()
         if priced is not None:
             priced.update(rows)
         return set(rows)
@@ -172,7 +174,7 @@ def test_gold_funding_allows_independent_elixir_research(profile_world, monkeypa
     w.rows.clear()
     w.rows.update({"Clan Castle": [build_list.Row("gold", 200, 0, 100, 10)],
                    "Barbarian": [build_list.Row("elixir", 50, 0, 200, 10)]})
-    monkeypatch.setattr(upgrade, "free_lab", lambda *a: 1)
+    monkeypatch.setattr(upgrade, "tab_free", lambda *a: 1)
     sent = []
     monkeypatch.setattr(upgrade, "upgrade_row", lambda game, row, lst: sent.append(row.kind) or build_list.UPGRADED)
     readings = iter([Loot(100, 100, 0), Loot(100, 100, 0), Loot(100, 50, 0)])
@@ -187,7 +189,7 @@ def test_research_cannot_take_the_building_reserved_currency(profile_world, monk
     w.cfg.upgrade.lab = True
     w.cfg.upgrade.research_only = ["Barbarian"]
     w.rows["Barbarian"] = [build_list.Row("elixir", 50, 0, 300, 10)]
-    monkeypatch.setattr(upgrade, "free_lab", lambda *a: 1)
+    monkeypatch.setattr(upgrade, "tab_free", lambda *a: 1)
     def no_payment(*args):
         raise AssertionError("research spent the Army Camp's reserved elixir")
     monkeypatch.setattr(upgrade, "upgrade_row", no_payment)
@@ -337,7 +339,7 @@ def test_running_lab_upgrade_does_not_starve_independent_research(profile_world,
     w.rows.update({'Laboratory': [build_list.Row('elixir', 200, 0, 100, 10)],
                    'Clan Castle': [build_list.Row('gold', 200, 0, 200, 10)],
                    'Barbarian': [build_list.Row('elixir', 50, 0, 300, 10)]})
-    monkeypatch.setattr(upgrade, 'free_lab', lambda *a: 1)
+    monkeypatch.setattr(upgrade, 'tab_free', lambda *a: 1)
     paid = []
     monkeypatch.setattr(upgrade, 'upgrade_row', lambda game, row, lst: paid.append(row.kind) or build_list.UPGRADED)
     report = {}
