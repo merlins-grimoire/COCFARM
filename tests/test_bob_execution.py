@@ -123,7 +123,7 @@ def test_builder_target_uses_existing_verified_payment(tmp_path, monkeypatch):
         assert lst.builder_base and survey.pending_action()["name"] == "Star Laboratory"
         return UPGRADED
     monkeypatch.setattr(upgrade,"upgrade_row",pay)
-    readings=iter([Loot(100,300,0),Loot(100,100,0)])
+    readings=iter([Loot(100,300,0),Loot(100,300,0),Loot(100,100,0)])
     report={}
     assert upgrade.upgrade_builder_base(SimpleNamespace(has=lambda *a:True),cfg,lambda *a:next(readings),
         {"elixir"},village=v,survey=survey,total=2,now=1_800_000_010,report=report) == 1

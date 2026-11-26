@@ -322,7 +322,7 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             insertion = targets.index("Town Hall") if "Town Hall" in targets else len(targets)
             targets[insertion:insertion] = [n for n in new_targets if n not in targets]
         # A busy builder does not block the independent laboratory slot.
-        if builders and targets:
+        if targets:
             name = targets[0]
             candidates = new_priced.get(name) if name in new_names else priced.get(name)
             if not candidates:
@@ -339,10 +339,13 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
                     return 0
                 name, row = storage, min(priced[storage], key=lambda r: r.price)
                 money = row.kind
-            made = _profile_payment(game, read_resources, full, budget, survey, report,
-                                    name, row, HOME, "buildings", name in new_names)
-            if made or survey.pending_action() is not None:
-                return made
+            if builders:
+                made = _profile_payment(game, read_resources, full, budget, survey, report,
+                                        name, row, HOME, "buildings", name in new_names)
+                if made or survey.pending_action() is not None:
+                    return made
+            else:
+                status(f"Waiting for an allowed builder: funding {name}", (money,))
         building_reserve = set(report.get("reserve", ()))
         building_status = report.get("strategy_status", "")
         if not bob_home and cfg.upgrade.lab and free_lab(game) == 1:
@@ -380,6 +383,9 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
             deselect(game)
 
 
+_PAYMENT_NOT_SENT = "not-sent"  # strict pre-payment read refused; no input to reconcile
+
+
 def _profile_payment(game, read_resources, full, budget, survey, report, name, row,
                       lst, which, new=False) -> int:
     """Preserve intent before the existing executor can send a financial input."""
@@ -407,6 +413,11 @@ def _profile_payment(game, read_resources, full, budget, survey, report, name, r
         status("Could not preserve the pending upgrade; held", lst.resources)
         return 0
     outcome = _spend(game, here, budget, read_resources, name, lst, verify=True)
+    if outcome == _PAYMENT_NOT_SENT:
+        survey.finish_action()
+        status(f"{name}: balance/price unverified before payment; refresh required", (money,))
+        report["refresh"] = True
+        return 0
     if outcome == LOCKED:
         survey.finish_action()  # no confirmation was sent
         _pass_over(game, here)
@@ -576,13 +587,13 @@ def _bob_upgrade(game, bcfg, read_resources, full, last, total, report, village,
             status("Builder survey incomplete; no task completion inferred")
             return 0
         targets = list(bob.building_priorities(cfg, village, names))
+        new_rows, new_names, new_targets = {}, set(), set()
         if builders and bcfg.upgrade_buildings and village.builder_hall <= 9:
             built = _free_buildings(game, BUILDER)
             if built:
                 report["refresh"] = True
                 status("Placed free Builder structures; refresh required")
                 return built
-            new_rows = {}
             new_names = upgradable_names(game, BUILDER, priced=new_rows, kind_filter=T.FILTER_NEW)
             if new_names is None:
                 status("New Builder structures are unverified")
@@ -593,22 +604,28 @@ def _bob_upgrade(game, bcfg, read_resources, full, last, total, report, village,
                 if (village.builder_hall < 9 and name in new_rows and name != "B.O.B Control"
                         and name not in targets):
                     targets.insert(0, name)
-            priced.update(new_rows)
+                    new_targets.add(name)
         if builders and targets:
             name = targets[0]
-            if not priced.get(name):
+            new = name in new_targets
+            if not new and name in new_names:
+                status(f"{name}: existing upgrade/new placement is ambiguous; held")
+                return 0
+            candidates = new_rows.get(name) if new else priced.get(name)
+            if not candidates:
                 status(f"{name}: price/state unreadable")
                 return 0
-            row = min(priced[name], key=lambda r: r.price)
+            row = min(candidates, key=lambda r: r.price)
             if storage is not None and row.price > storage.of("builder").get(row.kind, row.price):
                 required = "Gold Storage" if row.kind == "gold" else "Elixir Storage"
                 if (storage.builder_read_on != time.strftime("%Y-%m-%d", time.localtime(now)) or
-                        not priced.get(required) or not bcfg.upgrade_buildings):
+                        not priced.get(required) or required in new_names or not bcfg.upgrade_buildings):
                     status(f"{name}: required {required}/capacity unverified")
                     return 0
                 name, row = required, min(priced[required], key=lambda r: r.price)
+                new = False
             made = _profile_payment(game, read_resources, full, budget, survey, report,
-                                    name, row, BUILDER, "buildings")
+                                    name, row, BUILDER, "buildings", new=new)
             if made or survey.pending_action() is not None:
                 return made
         held = set(report.get("reserve", ()))
@@ -762,6 +779,12 @@ def _spend(game: Game, row: Row, budget: dict[str, int], read_resources: Reader,
     for; ``budget`` follows. What ``upgrade_row`` said, or FAILED if it
     wasn't paid for."""
     before = budget[row.kind]
+    if verify:
+        loot = read_resources(HUD_SHIFT_PX)  # list is still open, before any payment input
+        if loot is None or row.price <= 0 or getattr(loot, row.kind) < row.price:
+            log.warning("Upgrade result (%s) held: pre-payment balance/price is unverified", what)
+            return _PAYMENT_NOT_SENT
+        before = getattr(loot, row.kind)
     outcome = upgrade_row(game, row, lst)
     if not started(outcome):
         return outcome
@@ -773,6 +796,9 @@ def _spend(game: Game, row: Row, budget: dict[str, int], read_resources: Reader,
             return FAILED
         budget[row.kind] = before - row.price
     else:
+        if verify and before - getattr(after, row.kind) != row.price:
+            log.warning("Upgrade result (%s) is unverified: balance change does not match price", what)
+            return FAILED
         if getattr(after, row.kind) >= before:
             log.info("Upgrades: the upgrade (%s) didn't go through", what)
             return FAILED

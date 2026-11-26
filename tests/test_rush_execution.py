@@ -44,9 +44,11 @@ def test_pending_upgrade_requires_durable_profile_path():
 def test_strict_payment_never_claims_success_without_resource_read(monkeypatch):
     game = SimpleNamespace()
     row = build_list.Row("gold", 100, 0, 0, 10)
-    monkeypatch.setattr(upgrade, "upgrade_row", lambda *args: build_list.UPGRADED)
+    def unexpected(*args):
+        raise AssertionError("unreadable pre-payment balance must not send input")
+    monkeypatch.setattr(upgrade, "upgrade_row", unexpected)
     assert upgrade._spend(game, row, {"gold": 1000}, lambda *args: None,
-                          "Cannon", build_list.HOME, verify=True) == build_list.FAILED
+                          "Cannon", build_list.HOME, verify=True) == upgrade._PAYMENT_NOT_SENT
 
 
 @pytest.fixture
@@ -98,7 +100,7 @@ def test_verified_payment_clears_intent_and_requests_refresh(profile_world, monk
         assert w.survey.pending_action()["name"] == "Army Camp"
         return build_list.UPGRADED
     monkeypatch.setattr(upgrade, "upgrade_row", pay)
-    readings = iter([Loot(1000, 300, 0), Loot(1000, 100, 0)])
+    readings = iter([Loot(1000, 300, 0), Loot(1000, 300, 0), Loot(1000, 100, 0)])
     report = {}
     assert upgrade.upgrade(w.game, w.cfg, lambda *a: next(readings), {"elixir"}, total=2,
                            survey=w.survey, village=w.village, now=w.now, report=report) == 1
@@ -109,7 +111,7 @@ def test_unverified_payment_is_not_replayed_even_after_switching_profile(profile
     w = profile_world
     sent = []
     monkeypatch.setattr(upgrade, "upgrade_row", lambda *a: sent.append(True) or build_list.UPGRADED)
-    readings = iter([Loot(1000, 300, 0), None])
+    readings = iter([Loot(1000, 300, 0), Loot(1000, 300, 0), None])
     report = {}
     assert upgrade.upgrade(w.game, w.cfg, lambda *a: next(readings), {"elixir"}, total=2,
                            survey=w.survey, village=w.village, now=w.now, report=report) == 0
@@ -173,7 +175,7 @@ def test_gold_funding_allows_independent_elixir_research(profile_world, monkeypa
     monkeypatch.setattr(upgrade, "free_lab", lambda *a: 1)
     sent = []
     monkeypatch.setattr(upgrade, "upgrade_row", lambda game, row, lst: sent.append(row.kind) or build_list.UPGRADED)
-    readings = iter([Loot(100, 100, 0), Loot(100, 50, 0)])
+    readings = iter([Loot(100, 100, 0), Loot(100, 100, 0), Loot(100, 50, 0)])
     report = {}
     assert upgrade.upgrade(w.game, w.cfg, lambda *a: next(readings), {"gold", "elixir"}, total=2,
                            survey=w.survey, village=w.village, now=w.now, report=report) == 1
