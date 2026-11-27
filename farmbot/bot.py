@@ -522,12 +522,20 @@ class Bot:
         if shell is None:
             return
         deadline = self.game.clock() + STARTUP_TIMEOUT
+        phase = "boot-completed"
         try:
-            while shell("getprop", "sys.boot_completed").strip() != "1" and self.game.clock() < deadline:
+            while ((boot_completed := shell("getprop", "sys.boot_completed").strip()) != "1"
+                   and self.game.clock() < deadline):
                 self.game.wait(2)
+            phase = "uptime"
             up = float(shell("cat", "/proc/uptime").split()[0])
-        except (DeviceError, ValueError, IndexError):
+        except (DeviceError, ValueError, IndexError) as exc:
+            log.info("Android readiness metadata: phase=%s outcome=unknown decision=continue error_type=%s",
+                     phase, type(exc).__name__, extra=diag.FILE_ONLY)
             return
+        log.info("Android readiness metadata: boot_completed=%s uptime=%.3f settle_remaining=%.3f decision=%s",
+                 "1" if boot_completed == "1" else "not-1", up, max(0.0, BOOT_SETTLE - up),
+                 "wait" if up < BOOT_SETTLE else "continue", extra=diag.FILE_ONLY)
         if up < BOOT_SETTLE:
             log.info("Android started %ds ago: waiting %ds before starting the game", up, BOOT_SETTLE - up)
             self.status("Waiting for the emulator to finish starting up")
