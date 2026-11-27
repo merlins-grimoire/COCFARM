@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import math
 import threading
 from collections import Counter
 from dataclasses import replace
@@ -457,9 +458,9 @@ class Bot:
     # -- game -----------------------------------------------------------
     def ensure_game_running(self) -> None:
         device, package = self.game.device, self.config.device.package
+        self._wait_for_android()
         if device.foreground_package() == package:
             return
-        self._wait_for_android()
         for _ in range(START_TRIES):
             log.info("Starting %s", package)
             device.start_app(package)
@@ -522,24 +523,38 @@ class Bot:
         if shell is None:
             return
         deadline = self.game.clock() + STARTUP_TIMEOUT
-        phase = "boot-completed"
-        try:
-            while ((boot_completed := shell("getprop", "sys.boot_completed").strip()) != "1"
-                   and self.game.clock() < deadline):
-                self.game.wait(2)
-            phase = "uptime"
-            up = float(shell("cat", "/proc/uptime").split()[0])
-        except (DeviceError, ValueError, IndexError) as exc:
-            log.info("Android readiness metadata: phase=%s outcome=unknown decision=continue error_type=%s",
-                     phase, type(exc).__name__, extra=diag.FILE_ONLY)
-            return
-        log.info("Android readiness metadata: boot_completed=%s uptime=%.3f settle_remaining=%.3f decision=%s",
-                 "1" if boot_completed == "1" else "not-1", up, max(0.0, BOOT_SETTLE - up),
-                 "wait" if up < BOOT_SETTLE else "continue", extra=diag.FILE_ONLY)
-        if up < BOOT_SETTLE:
-            log.info("Android started %ds ago: waiting %ds before starting the game", up, BOOT_SETTLE - up)
+        last_error = None
+        while self.game.clock() < deadline:
+            phase, delay = "boot-completed", 2.0
+            try:
+                boot_completed = shell("getprop", "sys.boot_completed").strip()
+                if boot_completed == "1":
+                    phase = "uptime"
+                    up = float(shell("cat", "/proc/uptime").split()[0])
+                    if not math.isfinite(up) or up < 0:
+                        raise ValueError("invalid Android uptime")
+                    delay = max(0.0, BOOT_SETTLE - up)
+                    log.info("Android readiness metadata: boot_completed=1 uptime=%.3f "
+                             "settle_remaining=%.3f decision=%s", up, delay,
+                             "wait" if delay else "continue", extra=diag.FILE_ONLY)
+                    if not delay:
+                        if self.game.clock() < deadline:
+                            return
+                        break
+                    log.info("Android started %ds ago: waiting %ds before starting the game", up, delay)
+                else:
+                    log.info("Android readiness metadata: boot_completed=not-1 decision=wait", extra=diag.FILE_ONLY)
+            except (DeviceError, ValueError, IndexError) as exc:
+                last_error = exc
+                log.info("Android readiness metadata: phase=%s outcome=unknown decision=wait error_type=%s",
+                         phase, type(exc).__name__, extra=diag.FILE_ONLY)
+            remaining = deadline - self.game.clock()
+            if remaining <= 0:
+                break
             self.status("Waiting for the emulator to finish starting up")
-            self.game.wait(BOOT_SETTLE - up)
+            self.game.wait(min(delay, remaining), exact=True)
+        log.info("Android readiness metadata: outcome=unverified decision=hold", extra=diag.FILE_ONLY)
+        raise DeviceError("Android startup readiness could not be verified before the deadline") from last_error
 
     def session_fields(self) -> list[tuple[str, str]]:
         """This run, beside its attacks and loot, for the message sent when
@@ -742,6 +757,7 @@ class Bot:
         game, if running, is closed to start again at the right one."""
         from farmbot.config import EMULATORS
 
+        self._wait_for_android()
         emulator = self.config.device.mode in EMULATORS
         try:
             wrong = display.check(self.game.device, fix=emulator)
