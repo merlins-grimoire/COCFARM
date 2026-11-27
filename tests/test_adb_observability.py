@@ -123,9 +123,9 @@ class Readiness:
         self.calls.append(args)
         if args[0] == self.error_phase:
             raise DeviceError('synthetic offline')
-        return self.boot if args[0] == 'getprop' else self.uptime
+        return self.boot if args[0] == 'getprop' else f'{float(self.uptime.split()[0]) + self.elapsed} 0.0'
 
-    def wait(self, seconds):
+    def wait(self, seconds, **kwargs):
         self.waits.append(seconds)
         self.elapsed += seconds
 
@@ -139,27 +139,27 @@ def test_readiness_metadata_preserves_existing_settle_wait(caplog, uptime, waits
     with caplog.at_level(logging.INFO):
         Bot._wait_for_android(probe)
     assert probe.waits == waits
-    assert probe.calls == [('getprop', 'sys.boot_completed'), ('cat', '/proc/uptime')]
+    assert probe.calls == [('getprop', 'sys.boot_completed'), ('cat', '/proc/uptime')] * (2 if waits else 1)
     assert any('Android readiness metadata:' in r.getMessage() and 'boot_completed=1' in r.getMessage()
                for r in caplog.records)
 
 
 @pytest.mark.parametrize('error_phase', ['getprop', 'cat'])
-def test_unknown_readiness_is_only_observed_not_fixed_in_baseline(caplog, error_phase):
+def test_unknown_readiness_is_observed_without_fallthrough(caplog, error_phase):
     probe = Readiness(error_phase=error_phase)
-    with caplog.at_level(logging.INFO):
-        assert Bot._wait_for_android(probe) is None
-    assert probe.waits == []
-    assert len(probe.calls) == (1 if error_phase == 'getprop' else 2)
-    assert any('outcome=unknown' in r.getMessage() and 'decision=continue' in r.getMessage()
+    with caplog.at_level(logging.INFO), pytest.raises(DeviceError):
+        Bot._wait_for_android(probe)
+    assert probe.waits == [2] * 45
+    assert len(probe.calls) == (45 if error_phase == 'getprop' else 90)
+    assert any('outcome=unknown' in r.getMessage() and 'decision=wait' in r.getMessage()
                for r in caplog.records)
 
 
-def test_boot_deadline_fallthrough_remains_observable_without_behavior_change(caplog):
+def test_boot_deadline_is_observed_and_blocks_startup(caplog):
     probe = Readiness(boot='0', uptime='100.0 0.0')
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.INFO), pytest.raises(DeviceError):
         Bot._wait_for_android(probe)
     assert probe.waits == [2] * 45
-    assert probe.calls == [('getprop', 'sys.boot_completed')] * 46 + [('cat', '/proc/uptime')]
-    assert any('boot_completed=not-1' in r.getMessage() and 'decision=continue' in r.getMessage()
+    assert probe.calls == [('getprop', 'sys.boot_completed')] * 45
+    assert any('boot_completed=not-1' in r.getMessage() and 'decision=wait' in r.getMessage()
                for r in caplog.records)
