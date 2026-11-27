@@ -62,7 +62,7 @@ def check(device, fix: bool) -> list[str]:
     want_size = f"{standard.WIDTH}x{standard.HEIGHT}"
 
     physical, override = _values(size_out)
-    if _size(physical) is not None:
+    if _size(physical) is not None and _size(override or physical) != WANTED_SIZE:
         if override and _size(override) != _size(physical):
             if fix and _size(physical) == WANTED_SIZE:
                 shell("wm", "size", "reset")
@@ -72,7 +72,7 @@ def check(device, fix: bool) -> list[str]:
                 found.append(f"display size {override} (its own {physical}): set to {want_size}")
             else:
                 found.append(f"display size overridden to {override} (its own {physical})")
-        elif _size(override or physical) != WANTED_SIZE:
+        else:
             if fix:
                 shell("wm", "size", want_size)
                 found.append(f"display size {physical}: set to {want_size}")
