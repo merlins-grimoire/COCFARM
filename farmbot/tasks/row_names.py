@@ -23,7 +23,8 @@ import numpy as np
 
 from farmbot import gamedata
 from farmbot.diag import FILE_ONLY
-from farmbot.game import Game
+from farmbot.game import Game, T
+from farmbot.geometry import Rect
 from farmbot.tasks.build_list import (HOME, ICON_COLUMN, LIST_BOTTOM_FROM_BOTTOM, LIST_TOP, WALL_ROW_BAND,
                                       BuildList, Row)
 
@@ -69,6 +70,7 @@ KNOWN = tuple(dict.fromkeys((*PICKABLE, *gamedata.BUILDINGS.values(), *gamedata.
 NAMES_FROM_RIGHT = 440  # the rows' names start this far from the screen's right edge, at most
 OCR_ZOOM = 1.5  # the list's text made this much bigger first: the OCR reads it better
 LIKENESS = 0.75  # how alike a read name must be to the building it's closest to
+GOLD_MINE_LABEL_THRESHOLD = 0.90  # separate from OCR name likeness; optional local full-word crop
 COUNT = re.compile(r"\s*[x×]\s*\d+\s*$")  # "Cannon x 6": six of them, one upgrade each
 # What the OCR mixes up in the game's font: each is read as the other.
 SAME = str.maketrans({"0": "o", "1": "i", "l": "i", "|": "i", "!": "i", "r": "n", "q": "g", "5": "s"})
@@ -180,6 +182,46 @@ def match(found: list[Row], lines: list[tuple[int, str | None]]) -> dict[Row, st
     return out
 
 
+def fill_gold_mine_label(game: Game, found: list[Row], lines: list[tuple[int, str | None]],
+                         named: dict[Row, str | None], lst: BuildList = HOME,
+                         which: str = "buildings") -> dict[Row, str | None]:
+    """Only an unnamed Home row may use one qualified, local Gold Mine label."""
+    if which != "buildings" or lst.builder_base:
+        return named
+    unknown = [r for r in found if named.get(r) is None and r.kind == "elixir"]
+    if not unknown or not game.has(T.GOLD_MINE_LABEL):
+        return named
+    w, h = game.size
+    x0, x1 = max(w - NAMES_FROM_RIGHT, 0), w - ICON_COLUMN // 2
+    out = dict(named)
+    for row in unknown:
+        y0, y1 = row.y + WALL_ROW_BAND[0], row.y + WALL_ROW_BAND[1]
+        if x1 <= x0 or y0 < LIST_TOP or y1 > h - LIST_BOTTOM_FROM_BOTTOM:
+            continue  # a clipped name band is not evidence of a complete label
+        try:
+            hits = game.find_all(T.GOLD_MINE_LABEL, threshold=GOLD_MINE_LABEL_THRESHOLD,
+                                 region=Rect(x0, y0, x1 - x0, y1 - y0))
+        except (OSError, ValueError, cv2.error):
+            return named  # an unreadable local picture must not loosen the hold
+        if len(hits) != 1:
+            continue
+        hit = hits[0]
+        left, top = hit.x - hit.w // 2, hit.y - hit.h // 2
+        right, bottom = left + hit.w, top + hit.h
+        if (hit.w <= 0 or hit.h <= 0 or hit.score < GOLD_MINE_LABEL_THRESHOLD or
+                left < x0 or right > x1 or top < y0 or bottom > y1):
+            continue
+        owners = [r for r in found if r.y + WALL_ROW_BAND[0] <= top and
+                  bottom <= r.y + WALL_ROW_BAND[1]]
+        if owners != [row] or any(name and name != "Gold Mine" and top <= y < bottom
+                                  for y, name in lines):
+            continue
+        out[row] = "Gold Mine"
+        log.info("Upgrades: optional Gold Mine label at row %d (%.3f)", row.y, hit.score,
+                 extra=FILE_ONLY)
+    return out
+
+
 def names(game: Game, found: list[Row], lst: BuildList = HOME,
           which: str = "buildings") -> dict[Row, str | None] | None:
     """The building (or research) each of the rows ``found`` (on the screen
@@ -189,9 +231,10 @@ def names(game: Game, found: list[Row], lst: BuildList = HOME,
     if lines is None:
         return None
     out = match(found, lines)
+    again = []
     if any(name is None for name in out.values()):
         again = read(game, lst, which, green=True) or []
         for row, name in match(found, again).items():
             if out[row] is None and name is not None:
                 out[row] = name
-    return out
+    return fill_gold_mine_label(game, found, lines + again, out, lst, which)

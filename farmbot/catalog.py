@@ -236,6 +236,9 @@ PICTURES: list[Picture] = [
             "number).", "Upgrading walls"),
     Picture(T.TOWN_HALL_ROW, "Town Hall in Buildings & Heroes", "Build list: the words \"Town Hall\" on its "
             "row (the name only).", "Leaving the Town Hall to you (when that's chosen)"),
+    Picture(T.GOLD_MINE_LABEL, "Gold Mine in Buildings & Heroes", "Build list: the complete white words "
+            "\"Gold Mine\" only. Leave out the count, level, building picture and price.",
+            "Reading upgrade names"),
     Picture(T.UPGRADE_LOCKED, "Upgrade Locked", "The window a Town Hall that can't be upgraded yet opens: its "
             "title, \"Upgrade Locked\".", "Upgrading the Town Hall"),
     Picture(T.FREE_ROW, "FREE in Buildings & Heroes", "Build list: the word \"FREE\" on a new wall's row.",

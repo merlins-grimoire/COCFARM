@@ -876,6 +876,7 @@ def _names_to_the_end(game: Game, lst: BuildList, which: str,
             return None
         found = rows(game, lst.resources, lst)
         named = row_names.match(found, lines)
+        named = row_names.fill_gold_mine_label(game, found, lines, named, lst, which)
         # (A row at the list's top edge may have its name cut off: read on the page before.)
         unread = [r for r in found if named[r] is None and r.y + WALL_ROW_BAND[0] >= LIST_TOP]
         if unread:
@@ -889,6 +890,7 @@ def _names_to_the_end(game: Game, lst: BuildList, which: str,
                     if not any((r.kind, r.price, r.look) == (row.kind, row.price, row.look) for r in held):
                         held.append(row)
         seen |= {n for _, n in lines if n}
+        seen |= {n for n in named.values() if n}
         if list_ends_here(game):
             return seen
         before = game.screen

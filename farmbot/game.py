@@ -127,6 +127,7 @@ class T:
     GOBLIN = "buttons/goblin"  # over the builder/lab counter: the Goblin Builder/Researcher (gems)
     WALL_SUGGESTION = "buttons/wall_suggestion"  # "Wall x N" in that list
     TOWN_HALL_ROW = "buttons/town_hall_row"  # "Town Hall" in that list: left to the player if they want
+    GOLD_MINE_LABEL = "buttons/gold_mine_row"  # optional full-name picture for an omitted OCR line
     UPGRADE_LOCKED = "buttons/upgrade_locked"  # the title of the window a locked upgrade opens (the Town Hall's)
     FREE_ROW = "buttons/free_row"  # "FREE" on a row of that list: a new wall to put down
     # Over a new building being put down: the green tick (build it there) and red cross (don't).
