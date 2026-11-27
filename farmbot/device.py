@@ -133,6 +133,9 @@ def _server_features(port: int, serial: str) -> set[str]:
 def _server_call(port: int, serial: str, service: str, v2: bool = False) -> bytes:
     """Run ``service`` on ``serial`` through the adb server on ``port``:
     its output (raising like adb.exe on a failed command with shell v2)."""
+    started = time.monotonic()
+    phase, retained = "transport-request", 0
+    remote_exit = None
     try:
         sock = socket.create_connection(("127.0.0.1", port), timeout=SERVER_TIMEOUT)
     except OSError as exc:
@@ -140,32 +143,52 @@ def _server_call(port: int, serial: str, service: str, v2: bool = False) -> byte
     with sock:
         try:
             _request(sock, f"host:transport:{serial}")
+            phase = "service-request"
             _request(sock, service)
             if not v2:
                 chunks = []
+                phase = "raw-stream"
                 while chunk := sock.recv(1 << 20):
                     chunks.append(chunk)
+                    retained += len(chunk)
                 return b"".join(chunks)
             out, err = bytearray(), bytearray()
             while True:
+                phase = "v2-header"
                 head = sock.recv(5)
                 if not head:
+                    log.info("ADB shell EOF metadata: serial=%s operation=%s retained_output_bytes=%d "
+                             "exit_status=absent", serial, service.split(" ", 1)[0], retained,
+                             extra={"file_only": True})
                     return bytes(out)  # closed without an exit code
                 if len(head) < 5:
                     head += _read_exact(sock, 5 - len(head))
                 kind, size = head[0], struct.unpack("<I", head[1:])[0]
+                phase = "v2-payload"
                 data = _read_exact(sock, size)
                 if kind == 1:
                     out += data
+                    retained += len(data)
                 elif kind == 2:
                     err += data
+                    retained += len(data)
                 elif kind == 3:
                     code = data[0] if data else 0
+                    phase, remote_exit = "v2-exit", code
                     if code:
                         raise DeviceError(f"adb failed ({code}): {err.decode(errors='replace').strip()}")
                     return bytes(out)
         except socket.timeout as exc:
+            # Completed output only: a partial v2 packet inside _read_exact is not retained.
+            log.info("ADB timeout metadata: serial=%s operation=%s phase=%s retained_output_bytes=%d "
+                     "v2=%s elapsed=%.3f", serial, service.split(" ", 1)[0], phase, retained, v2,
+                     time.monotonic() - started, extra={"file_only": True})
             raise DeviceError(f"adb timed out: {service}") from exc
+        except DeviceError:
+            log.info("ADB failure metadata: serial=%s operation=%s phase=%s retained_output_bytes=%d "
+                     "remote_exit=%s elapsed=%.3f", serial, service.split(" ", 1)[0], phase, retained,
+                     remote_exit, time.monotonic() - started, extra={"file_only": True})
+            raise
         except OSError as exc:
             raise DeviceError(f"adb failed: connection closed ({exc})") from exc
 
