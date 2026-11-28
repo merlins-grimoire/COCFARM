@@ -837,13 +837,27 @@ class Bot:
     def _settled_resources(self) -> Loot | None:
         """The resources once the Star Bonus claimed has flown into the
         storages: claiming it slides the Treasury's own bars over the
-        resource bars for a few seconds (read then, a battle "gained"
-        millions less than nothing). Read until two readings agree."""
+        resource bars for a few seconds, or opens a chest. Read until two
+        Home readings agree. The existing chest handler has its own bounds
+        and can run beyond this polling deadline."""
         last = None
         deadline = self.game.clock() + SETTLED_READ_WAIT
         while True:
             self.game.wait(SETTLED_READ_GAP, exact=True)
             loot = self.read_resources()
+            if village.in_chest_room(self.game):
+                try:
+                    village.open_event_chests(self.game)
+                except (Stopped, instances.FarmHeld):
+                    raise
+                except Exception as exc:
+                    log.warning("Couldn't settle the reward chest: %s", diag.failure(exc))
+                    return None
+                if not self.game.find(T.BATTLE):
+                    return None  # a handler count isn't proof that it reached Home
+                loot = None  # take fresh balances after the reward, never its overlay
+            if not self.game.find(T.BATTLE):
+                loot = None
             if loot is not None and loot == last:
                 return loot
             if self.game.clock() >= deadline:
