@@ -395,6 +395,9 @@ def _rush_upgrade(game, cfg, read_resources, full, total, report, survey, villag
                         if building_status:
                             report["strategy_status"] = building_status + "; " + report["strategy_status"]
                         return made
+                status((building_status + "; " if building_status else "") +
+                       "No permitted research target available", building_reserve)
+                return 0
         if building_status:
             return 0
         reason = rush.town_hall_block(village)

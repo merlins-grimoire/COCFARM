@@ -188,7 +188,7 @@ def home_priorities(cfg, village, available: set[str]) -> tuple[str, ...]:
 
 
 def research_priorities(cfg, th: int) -> tuple[str, ...]:
-    '''Configured targets, or the guide's basic farming/donation priorities.
+    '''Strict configured targets, or guide preferences followed by supported research.
     Research never changes the attack army or enables the laboratory switch.'''
     up = getattr(cfg, 'upgrade', None)
     raw = getattr(up, 'research_only', None) or getattr(cfg, 'research_only', None) or ()
@@ -198,5 +198,8 @@ def research_priorities(cfg, th: int) -> tuple[str, ...]:
         raw = (raw,)
     if raw:
         return tuple(str(x) for x in raw if x)
-    # Empty means unrestricted in existing settings, not disabled research.
-    return ('Barbarian', 'Goblin', 'Balloon') if th <= 6 else ('Barbarian', 'Goblin', 'Balloon', 'Wall Breaker', 'Archer')
+    from .tasks.row_names import RESEARCHABLE
+
+    # The executor only advances past targets absent from a complete survey.
+    preferred = ('Barbarian', 'Goblin', 'Balloon') if th <= 6 else ('Barbarian', 'Goblin', 'Balloon', 'Wall Breaker', 'Archer')
+    return tuple(dict.fromkeys((*preferred, *RESEARCHABLE)))
